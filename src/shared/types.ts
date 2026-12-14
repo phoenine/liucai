@@ -18,6 +18,33 @@ export interface HighlightSelector {
   end: number;
 }
 
+export interface RecallMask {
+  id: string;
+  canonicalUrl: string;
+  selector: HighlightSelector;
+  createdAt: string;
+}
+
+export type RecallMaskProgress =
+  | { state: "hidden"; wipeCount: 0 | 1 | 2 | 3 | 4 }
+  | { state: "revealed"; wipeCount: 5; via: "wipe" }
+  | { state: "revealed"; wipeCount: 0 | 1 | 2 | 3 | 4; via: "keyboard" };
+
+export type RecallMode =
+  | { enabled: false }
+  | { enabled: true; progressById: ReadonlyMap<string, RecallMaskProgress> };
+
+export interface RecallMaskPage {
+  scope: string;
+  canonicalUrl: string;
+}
+
+export interface RecallMaskStorage {
+  getRecallMasks(page: RecallMaskPage): Promise<RecallMask[]>;
+  addRecallMask(page: RecallMaskPage, selector: HighlightSelector, expectedIds: readonly string[]): Promise<RecallMask>;
+  deleteRecallMask(page: RecallMaskPage, id: string): Promise<void>;
+}
+
 export interface HighlightRecord {
   id: string;
   pageId: string;
