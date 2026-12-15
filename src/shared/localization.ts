@@ -44,8 +44,18 @@ export interface OptionsCopy {
   version: string;
 }
 
+interface PopupHelpAction {
+  title: string;
+  description: string;
+}
+
 export interface PopupCopy {
-  tagline: string;
+  emptyPage: string;
+  emptyHint: string;
+  restoreHint: string;
+  recallOffDescription: string;
+  localOnly: string;
+  today: string;
   settings: string;
   viewAllHighlights: string;
   currentPage: string;
@@ -63,13 +73,19 @@ export interface PopupCopy {
   authValidation: string;
   signUpConfirmation: string;
   quickActions: string;
-  selectionAction: string;
-  existingHighlightAction: string;
-  learningSelectionAction: string;
-  localStorageAction: string;
+  selectionAction: PopupHelpAction;
+  existingHighlightAction: PopupHelpAction;
+  learningSelectionAction: PopupHelpAction;
+  recallAction: PopupHelpAction;
+  back: string;
+  feedback: string;
+  feedbackHint: string;
   updating: string;
   restoreSite: string;
   disableSite: string;
+  recallMode: string;
+  recallModeDescription: string;
+  recallModeUpdateFailed: string;
   syncing: (count: number) => string;
   syncFailed: (count: number) => string;
   pendingSync: (count: number) => string;
@@ -77,9 +93,13 @@ export interface PopupCopy {
   awaitingFirstSync: string;
   syncUnavailable: string;
   readingPage: string;
-  disabled: string;
   siteDisabled: string;
-  highlightCount: string;
+  statHighlights: string;
+  statNotes: string;
+  statTags: string;
+  statMasks: string;
+  helpFeedback: string;
+  about: string;
   tabNotFound: string;
   pageUnavailable: string;
   scriptUnavailable: string;
@@ -173,6 +193,11 @@ export interface HighlightsCopy {
 }
 
 export interface ContentCopy {
+  recall: {
+    mask: string; mode: string; delete: string; hint: string; missing: string;
+    added: string; duplicate: string; overlap: string; invalid: string;
+    failed: string; retry: string; copy: string;
+  };
   colors: Record<"gold" | "mint" | "coral", string>;
   aiUnderstanding: string;
   note: string;
@@ -337,16 +362,21 @@ const OPTIONS_COPY: Record<ResolvedLocale, OptionsCopy> = {
 
 const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
   "zh-CN": {
-    tagline: "本地网页高亮与批注",
+    emptyPage: "本页还没有标记",
+    emptyHint: "选中文字，添加高亮、批注或遮罩",
+    restoreHint: "恢复本站划线后，即可添加标记",
+    recallOffDescription: "所有网站 · 显示原文",
+    localOnly: "仅保存在本机",
+    today: "今天",
     settings: "设置",
     viewAllHighlights: "查看全部划线",
     currentPage: "当前页面",
-    cloudSync: "云端同步",
+    cloudSync: "云同步",
     checkingSync: "正在检查登录状态……",
     signedIn: "已登录",
     working: "处理中……",
     syncNow: "立即同步",
-    signOut: "退出",
+    signOut: "退出登录",
     supabaseNotConfigured: "构建时尚未配置 Supabase。",
     email: "邮箱",
     password: "密码（至少 6 位）",
@@ -355,13 +385,22 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     authValidation: "请输入邮箱，密码至少 6 位。",
     signUpConfirmation: "注册成功，请按 Supabase 邮件完成验证后再登录。",
     quickActions: "快速操作",
-    selectionAction: "首次划选：三色高亮 + 批注 + 标签；登录后显示 AI",
-    existingHighlightAction: "点击已划线：调色盘 + 批注 + 标签 + 复制 + 删除",
-    learningSelectionAction: "高亮内再次划选：登录后显示 AI 学习工具条",
-    localStorageAction: "数据保存到 Chrome IndexedDB",
+    selectionAction: { title: "选中文字", description: "选择颜色高亮，也可以添加批注或标签。" },
+    existingHighlightAction: { title: "点击已有高亮", description: "改颜色、编辑批注和标签，或复制、删除。" },
+    learningSelectionAction: { title: "在高亮内再次选词", description: "复制选词。登录并配置模型后，可用 AI 解释。" },
+    recallAction: {
+      title: "遮住想记住的内容",
+      description: "开启回忆模式后，选中文字，点击虚线方框。悬停预览，点击切换显隐。",
+    },
+    back: "返回",
+    feedback: "反馈问题",
+    feedbackHint: "将在 GitHub 打开反馈页面",
     updating: "正在更新……",
-    restoreSite: "恢复此网站划线",
+    restoreSite: "在此网站恢复划线",
     disableSite: "在此网站禁用划线",
+    recallMode: "回忆模式",
+    recallModeDescription: "所有网站 · 遮住已标记的内容",
+    recallModeUpdateFailed: "回忆模式更新失败。",
     syncing: (count) => `同步中 · ${count} 条待上传`,
     syncFailed: (count) => `同步失败 · ${count} 条待上传`,
     pendingSync: (count) => `${count} 条等待同步`,
@@ -369,16 +408,25 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     awaitingFirstSync: "已登录，等待首次同步",
     syncUnavailable: "同步服务暂不可用。",
     readingPage: "正在读取当前页状态……",
-    disabled: "已禁用",
-    siteDisabled: "此域名不显示划线入口",
-    highlightCount: "当前页高亮数量",
+    siteDisabled: "划线已禁用",
+    statHighlights: "高亮",
+    statNotes: "批注",
+    statTags: "标签",
+    statMasks: "遮罩",
+    helpFeedback: "帮助与反馈",
+    about: "关于六彩",
     tabNotFound: "未找到当前标签页。",
     pageUnavailable: "当前页面暂不可读取。",
     scriptUnavailable: "当前页面未注入六彩脚本，请在普通网页中使用。",
     siteUpdateFailed: "网站设置更新失败。",
   },
   en: {
-    tagline: "Local web highlights and notes",
+    emptyPage: "No marks on this page",
+    emptyHint: "Select text to highlight, annotate or mask it.",
+    restoreHint: "Enable highlights on this site to add marks.",
+    recallOffDescription: "All sites · Show original text",
+    localOnly: "Saved locally",
+    today: "Today",
     settings: "Settings",
     viewAllHighlights: "View all highlights",
     currentPage: "Current page",
@@ -396,13 +444,28 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     authValidation: "Enter an email and a password with at least 6 characters.",
     signUpConfirmation: "Account created. Verify your email with Supabase, then sign in.",
     quickActions: "Quick actions",
-    selectionAction: "First selection: colors + note + tags; AI appears when signed in",
-    existingHighlightAction: "Click a highlight: color + note + tags + copy + delete",
-    learningSelectionAction: "Select inside a highlight: AI learning toolbar when signed in",
-    localStorageAction: "Data is stored in Chrome IndexedDB",
+    selectionAction: { title: "Select text", description: "Pick a highlight color, add a note or apply tags." },
+    existingHighlightAction: {
+      title: "Click a highlight",
+      description: "Change its color, edit notes or tags, or copy or delete the highlight.",
+    },
+    learningSelectionAction: {
+      title: "Select text inside a highlight",
+      description: "Copy the selection. Sign in and configure a model to get AI explanations.",
+    },
+    recallAction: {
+      title: "Hide text for recall",
+      description: "Turn on recall mode, select text and click the dashed box. Hover to preview or click to reveal and hide.",
+    },
+    back: "Back",
+    feedback: "Report an issue",
+    feedbackHint: "Opens the feedback form on GitHub.",
     updating: "Updating…",
     restoreSite: "Enable highlights on this site",
     disableSite: "Disable highlights on this site",
+    recallMode: "Recall mode",
+    recallModeDescription: "All sites · Hide masked text",
+    recallModeUpdateFailed: "Could not update recall mode.",
     syncing: (count) => `Syncing · ${count} pending`,
     syncFailed: (count) => `Sync failed · ${count} pending`,
     pendingSync: (count) => `${count} waiting to sync`,
@@ -410,9 +473,13 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     awaitingFirstSync: "Signed in, waiting for the first sync",
     syncUnavailable: "Sync is temporarily unavailable.",
     readingPage: "Reading the current page…",
-    disabled: "Disabled",
-    siteDisabled: "Highlight controls are hidden on this domain",
-    highlightCount: "Highlights on this page",
+    siteDisabled: "Highlights off",
+    statHighlights: "Highlights",
+    statNotes: "Notes",
+    statTags: "Tags",
+    statMasks: "Masks",
+    helpFeedback: "Help & feedback",
+    about: "About Liucai",
     tabNotFound: "Could not find the current tab.",
     pageUnavailable: "The current page is unavailable.",
     scriptUnavailable: "Liucai is not available on this page. Try a regular webpage.",
@@ -599,6 +666,14 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
   "zh-CN": {
     colors: { gold: "暖黄", mint: "薄荷", coral: "珊瑚" },
     aiUnderstanding: "AI 理解",
+    recall: {
+      mask: "回忆遮罩", mode: "回忆模式", delete: "删除遮罩",
+      hint: "悬停预览，点击切换显隐", missing: "未定位",
+      added: "已加入回忆遮罩",
+      duplicate: "此处已有回忆遮罩", overlap: "与已有遮罩重叠，请重新选择",
+      invalid: "请重新选择连续的正文纯文本", failed: "回忆遮罩操作失败，请重试",
+      retry: "重新读取遮罩", copy: "复制选中文字",
+    },
     note: "批注",
     tags: "标签",
     changeColor: "修改颜色",
@@ -654,6 +729,14 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
   en: {
     colors: { gold: "Warm Gold", mint: "Mint", coral: "Coral" },
     aiUnderstanding: "Understand with AI",
+    recall: {
+      mask: "Recall mask", mode: "Recall mode", delete: "Delete recall mask",
+      hint: "Hover to preview, click to toggle", missing: "Not located",
+      added: "Recall mask added",
+      duplicate: "This passage is already masked", overlap: "Masks overlap. Select another passage.",
+      invalid: "Select a continuous passage of plain text again.", failed: "Recall mask operation failed. Try again.",
+      retry: "Reload masks", copy: "Copy selected text",
+    },
     note: "Note",
     tags: "Tags",
     changeColor: "Change color",

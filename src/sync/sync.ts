@@ -1,5 +1,6 @@
 import {
   activateLocalDatabase,
+  localDatabaseScope,
   applySyncBatch,
   bindLocalDatabaseToUser,
   getOutboxBatch,
@@ -228,6 +229,6 @@ function serializeAccountTransition<T>(operation: () => Promise<T>): Promise<T> 
 async function publishLocalDatabaseScope(user: { id: string } | null): Promise<void> {
   await chrome.storage.local.set({
     [AI_AUTH_STATE_STORAGE_KEY]: Boolean(user),
-    [LOCAL_DATABASE_SCOPE_STORAGE_KEY]: user ? `account:${user.id}` : "guest",
+    [LOCAL_DATABASE_SCOPE_STORAGE_KEY]: localDatabaseScope(user?.id ?? null),
   });
 }

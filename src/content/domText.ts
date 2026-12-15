@@ -2,6 +2,7 @@ import type { HighlightSelector } from "../shared/types";
 
 const IGNORED_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION"]);
 export const LIUCAI_UI_SELECTOR = [
+  ".liucai-transient-ui",
   ".liucai-toolbar",
   ".liucai-popover",
   ".liucai-sidebar-root",
@@ -16,7 +17,7 @@ export interface TextNodeEntry {
   end: number;
 }
 
-interface DocumentTextSnapshot {
+export interface DocumentTextSnapshot {
   entries: TextNodeEntry[];
   text: string;
 }
@@ -29,7 +30,7 @@ export function getDocumentText(): string {
   return getTextSnapshot().text;
 }
 
-function getTextSnapshot(root: Node = document.body): DocumentTextSnapshot {
+export function getTextSnapshot(root: Node = document.body): DocumentTextSnapshot {
   const entries: TextNodeEntry[] = [];
   const parts: string[] = [];
   let offset = 0;
@@ -146,7 +147,7 @@ function findAllOccurrences(text: string, query: string): number[] {
   return result;
 }
 
-function similarity(a: string, b: string): number {
+export function similarity(a: string, b: string): number {
   if (!a && !b) return 1;
   if (!a || !b) return 0;
   const shorter = a.length <= b.length ? a : b;

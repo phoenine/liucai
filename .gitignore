@@ -3,7 +3,6 @@ dist/
 artifacts/
 .DS_Store
 *.log
-docs/
 .codegraph/
 .superpowers/
 .env

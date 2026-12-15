@@ -1,7 +1,11 @@
 import Dexie, { type Table } from "dexie";
 import { MAX_NOTE_LENGTH } from "../ai/aiNote";
 import { generateUuid } from "../shared/id";
+import { isMaskSelector } from "../shared/messages";
 import type {
+  RecallMask,
+  RecallMaskPage,
+  RecallMaskStorage,
   HighlightDeletePayload,
   HighlightLibrary,
   HighlightLibraryGroup,
@@ -18,6 +22,7 @@ export class LiucaiDatabase extends Dexie {
   highlights!: Table<HighlightRecord, string>;
   outbox!: Table<OutboxMutation, string>;
   syncState!: Table<SyncStateRecord, string>;
+  recallMasks!: Table<RecallMask, string>;
 
   constructor(name: string) {
     super(name);
@@ -43,6 +48,7 @@ export class LiucaiDatabase extends Dexie {
       outbox: "mutationId, [entityType+entityId], createdAt",
       syncState: "key",
     });
+    this.version(4).stores({ recallMasks: "id, canonicalUrl" });
   }
 }
 
@@ -58,6 +64,53 @@ let legacyMigration: Promise<void> | null = null;
 
 /** Live binding retained for existing direct consumers and database tests. */
 export let db = getOrCreateDatabase(GUEST_DATABASE_NAME);
+
+export function localDatabaseScope(userId: string | null): string {
+  return userId ? `account:${userId}` : "guest";
+}
+
+function maskDatabase(page: RecallMaskPage): LiucaiDatabase {
+  if (page.scope !== localDatabaseScope(activeUserId)) throw new Error("SCOPE_CHANGED");
+  return db;
+}
+
+export const recallStorage: RecallMaskStorage = {
+  async getRecallMasks(page) {
+    const table = maskDatabase(page).recallMasks;
+    const rows = await table.where("canonicalUrl").equals(page.canonicalUrl).toArray();
+    return rows.sort((a, b) => a.selector.start - b.selector.start || a.id.localeCompare(b.id));
+  },
+  async addRecallMask(page, selector, expectedIds) {
+    const database = maskDatabase(page);
+    if (!isMaskSelector(selector)) throw new Error("INVALID_MASK");
+    const { start, end, exact, prefix, suffix } = selector;
+    const { canonicalUrl } = page;
+    const table = database.recallMasks;
+    return database.transaction("rw", table, async () => {
+      const ids = await table.where("canonicalUrl").equals(canonicalUrl).primaryKeys();
+      const expected = new Set(expectedIds);
+      if (ids.length !== expectedIds.length || ids.some((id) => !expected.has(id))) {
+        throw new Error("STALE_MASKS");
+      }
+      const record = {
+        id: generateUuid(), canonicalUrl, selector: { start, end, exact, prefix, suffix },
+        createdAt: new Date().toISOString(),
+      };
+      await table.add(record);
+      return record;
+    });
+  },
+  async deleteRecallMask(page, id) {
+    const database = maskDatabase(page);
+    const table = database.recallMasks;
+    await database.transaction("rw", table, async () => {
+      const record = await table.get(id);
+      if (!record) return;
+      if (record.canonicalUrl !== page.canonicalUrl) throw new Error("PAGE_MISMATCH");
+      await table.delete(id);
+    });
+  },
+};
 
 export async function activateLocalDatabase(userId: string | null): Promise<LiucaiDatabase> {
   const sequence = ++activationSequence;

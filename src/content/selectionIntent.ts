@@ -3,8 +3,9 @@ export type SelectionToolbarKind = "create" | "learn";
 export function getVisibleSelectionToolbarKind(
   kind: SelectionToolbarKind,
   signedIn: boolean,
+  supportsRecall = true,
 ): SelectionToolbarKind | null {
-  return kind === "learn" && !signedIn ? null : kind;
+  return kind === "learn" && !signedIn && !supportsRecall ? null : kind;
 }
 
 export function getSelectionToolbarKind(

@@ -33,11 +33,14 @@ test("keeps create, learning, and management toolbars separate", async () => {
   assert.doesNotMatch(management, /onAi|aiUnderstanding/);
 });
 
-test("only renders the learning toolbar for signed-in selections", async () => {
+test("gates masks on recall mode and AI on sign-in for both selection toolbars", async () => {
   const source = await readFile(new URL("../src/content/contentController.tsx", import.meta.url), "utf8");
 
   assert.match(source, /visibleKind === "learn"/);
-  assert.match(source, /getVisibleSelectionToolbarKind\(kind, signedIn\)/);
+  assert.match(source, /getVisibleSelectionToolbarKind\(kind, signedIn, !!this\.recall\)/);
+  assert.match(source, /const onMask = this\.recall\?\.enabled \?/);
+  assert.equal(source.match(/onAi=\{signedIn \? this.handleAiSelection : undefined\}/g)?.length, 2);
+  assert.equal(source.match(/onMask=\{onMask\}/g)?.length, 2);
   assert.match(source, /LearningToolbar/);
   assert.match(source, /selection && !selection\.isCollapsed/);
 });

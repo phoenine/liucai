@@ -40,3 +40,13 @@ export function createPageIdentity(rawUrl: string): PageIdentity {
 export function hasPageIdentityChanged(current: PageIdentity, nextHref: string): boolean {
   return current.canonicalUrl !== canonicalizeUrl(nextHref);
 }
+
+export function matchesRecallPage(sender: chrome.runtime.MessageSender, canonicalUrl: string): boolean {
+  if (sender.frameId !== 0 || typeof sender.tab?.id !== "number" || !sender.url
+    || !/^(https?|file):/.test(sender.url)) return false;
+  // After pushState Chrome may keep the initial document URL in sender.url.
+  const current = sender.tab.url ?? sender.url;
+  return URL.canParse(current) && URL.canParse(sender.url)
+    && new URL(current).origin === new URL(sender.url).origin
+    && canonicalizeUrl(current) === canonicalUrl;
+}

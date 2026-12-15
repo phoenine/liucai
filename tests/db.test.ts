@@ -8,7 +8,7 @@ import type { HighlightRecord, PageRecord } from "../src/shared/types.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bundle = await build({
   stdin: {
-    contents: 'import "fake-indexeddb/auto"; export * from "./src/storage/db.ts";',
+    contents: 'import "fake-indexeddb/auto"; export { default as Dexie } from "dexie"; export * from "./src/storage/db.ts";',
     resolveDir: root,
     sourcefile: "db-test-entry.ts",
   },
@@ -19,7 +19,7 @@ const bundle = await build({
   write: false,
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`;
-const storage = await import(moduleUrl) as typeof import("../src/storage/db.ts");
+const storage = await import(moduleUrl) as typeof import("../src/storage/db.ts") & typeof import("dexie");
 
 test.beforeEach(async () => {
   await storage.activateLocalDatabase(null);
@@ -29,6 +29,64 @@ test.beforeEach(async () => {
 
 test.after(async () => {
   await storage.db.delete();
+});
+
+test("v4 upgrades populated v3 tables without backfilling masks", async () => {
+  const old = new storage.Dexie("upgrade");
+  old.version(3).stores({
+    pages: "id, &canonicalUrl, updatedAt, lastOpenedAt",
+    highlights: "id, pageId, canonicalUrl, updatedAt, deletedAt, *tags",
+    outbox: "mutationId, [entityType+entityId], createdAt", syncState: "key",
+  });
+  for (const table of old.tables) await table.add({ id: "a", key: "s", mutationId: "m", note: "keep" });
+  old.close();
+  const upgraded = new storage.LiucaiDatabase("upgrade");
+  await upgraded.open();
+  assert.equal(await upgraded.recallMasks.count(), 0);
+  for (const table of old.tables) {
+    assert.equal((await upgraded.table(table.name).toArray())[0].note, "keep");
+  }
+  await upgraded.delete();
+});
+
+test("serializes concurrent mask writes without creating pages or sync mutations", async () => {
+  const page = { scope: "guest", canonicalUrl: "https://example.com/" };
+  const selector = { start: 3, end: 6, exact: "abc", prefix: "", suffix: "" };
+  const masks = storage.recallStorage;
+  const results = await Promise.allSettled([0, 1].map(() => masks.addRecallMask(page, selector, [])));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.match(String(results.find((r) => r.status === "rejected")?.reason), /STALE_MASKS/);
+  const [mask] = await masks.getRecallMasks(page);
+  const earlier = await masks.addRecallMask(page, { ...selector, start: 0, end: 3 }, [mask.id]);
+  assert.deepEqual(await masks.getRecallMasks(page), [earlier, mask]);
+  await assert.rejects(masks.deleteRecallMask({ ...page, canonicalUrl: "https://other.org/" }, mask.id), /PAGE_MISMATCH/);
+  await masks.deleteRecallMask(page, mask.id);
+  await masks.deleteRecallMask(page, mask.id);
+  assert.deepEqual(await masks.getRecallMasks(page), [earlier]);
+  assert.equal(await storage.db.pages.count(), 0);
+  assert.equal(await storage.db.outbox.count(), 0);
+  await storage.activateLocalDatabase("another");
+  await assert.rejects(masks.addRecallMask(page, selector, []), /SCOPE_CHANGED/);
+  assert.deepEqual(await masks.getRecallMasks({ ...page, scope: "account:another" }), []);
+  await storage.activateLocalDatabase(null);
+  assert.deepEqual(await masks.getRecallMasks(page), [earlier]);
+});
+
+test("a failed delete transaction leaves the original mask intact", async () => {
+  const page = { scope: "guest", canonicalUrl: "https://example.com/rollback" };
+  const selector = { start: 0, end: 3, exact: "abc", prefix: "", suffix: "" };
+  const mask = await storage.recallStorage.addRecallMask(page, selector, []);
+  const fail = () => { throw new Error("forced failure"); };
+  const hook = storage.db.recallMasks.hook("deleting");
+  hook.subscribe(fail);
+  try {
+    await assert.rejects(storage.recallStorage.deleteRecallMask(page, mask.id), /forced failure/);
+    assert.deepEqual(await storage.recallStorage.getRecallMasks(page), [mask]);
+  } finally {
+    hook.unsubscribe(fail);
+  }
+  await storage.recallStorage.deleteRecallMask(page, mask.id);
+  assert.deepEqual(await storage.recallStorage.getRecallMasks(page), []);
 });
 
 test("stores pages once and queues only sync-relevant changes", async () => {

@@ -5,8 +5,9 @@ import {
   getVisibleSelectionToolbarKind,
 } from "../src/content/selectionIntent.ts";
 
-test("hides an AI-only learning toolbar while signed out", () => {
-  assert.equal(getVisibleSelectionToolbarKind("learn", false), null);
+test("guests can learn with recall masks while unsupported pages still hide AI-only actions", () => {
+  assert.equal(getVisibleSelectionToolbarKind("learn", false), "learn");
+  assert.equal(getVisibleSelectionToolbarKind("learn", false, false), null);
   assert.equal(getVisibleSelectionToolbarKind("learn", true), "learn");
   assert.equal(getVisibleSelectionToolbarKind("create", false), "create");
   assert.equal(getVisibleSelectionToolbarKind("create", true), "create");

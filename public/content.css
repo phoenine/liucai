@@ -1,3 +1,137 @@
+.liucai-recall-mask {
+  all: unset;
+  cursor: pointer !important;
+  user-select: none !important;
+  touch-action: pan-y !important;
+  box-decoration-break: clone !important;
+}
+
+.liucai-recall-mask:not(.liucai-recall-peek, .liucai-recall-revealed) {
+  filter: blur(8px) !important;
+}
+
+[data-liucai-recall-style="block"] .liucai-recall-mask:not(.liucai-recall-peek, .liucai-recall-revealed) {
+  filter: none !important;
+  background: linear-gradient(115deg, #94a3b899, #cbd5e1aa, #94a3b899) !important;
+  border-radius: 0.24em !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+}
+
+.liucai-recall-mask[data-liucai-fixed]:not(.liucai-recall-peek, .liucai-recall-revealed) {
+  display: inline-block !important;
+  width: 6em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  vertical-align: bottom !important;
+  background: #94a3b899 !important;
+}
+
+.liucai-recall-peek,
+.liucai-recall-revealed {
+  animation: liucai-unveil 250ms ease-out !important;
+}
+
+.liucai-recall-mask.liucai-recall-revealed {
+  border-bottom: 1.5px dashed rgba(100, 116, 139, 0.38) !important;
+  border-radius: 3px !important;
+}
+
+.liucai-recall-mask.liucai-recall-revealed.liucai-recall-focused {
+  border-bottom-color: transparent !important;
+  outline: none !important;
+}
+
+.liucai-recall-outline {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: rgba(148, 163, 184, 0.12);
+  stroke: rgba(100, 116, 139, 0.72);
+  stroke-width: 1.5px;
+  stroke-dasharray: 3 2;
+}
+
+@keyframes liucai-unveil {
+  from { filter: blur(8px); mask: linear-gradient(black, black) left / 0% 100% no-repeat; }
+  to { filter: blur(0); mask: linear-gradient(black, black) left / 100% 100% no-repeat; }
+}
+
+@keyframes liucai-recall-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liucai-recall-peek,
+  .liucai-recall-revealed { animation: liucai-recall-fade 70ms ease-out !important; }
+}
+
+.liucai-recall-notice {
+  all: initial;
+  position: fixed;
+  z-index: 2147483647;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: #24283b;
+  color: white;
+  border-radius: 12px;
+  padding: 7px 13px;
+  font: 500 14px/1.5 system-ui, sans-serif;
+}
+
+.liucai-recall-delete-root {
+  all: initial;
+  position: fixed;
+  z-index: 2147483647;
+}
+
+.liucai-recall-delete {
+  all: initial;
+  position: relative;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid rgba(100, 116, 139, 0.36);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  box-sizing: border-box;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  height: 20px;
+  justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  width: 20px;
+}
+
+.liucai-recall-delete:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
+.liucai-recall-delete:active {
+  transform: scale(0.92);
+}
+
+.liucai-recall-delete svg {
+  display: block;
+  height: 11px;
+  width: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liucai-recall-delete {
+    transition: background 100ms ease, color 100ms ease;
+  }
+  .liucai-recall-delete:active {
+    transform: none;
+  }
+}
+
 .liucai-highlight {
   border-radius: 2px;
   cursor: pointer;
