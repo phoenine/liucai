@@ -17,7 +17,7 @@ Liucai is a Chrome extension for highlighting, annotating, and understanding web
 - Recall mode is on by default. Turn it off in the popup to reveal the original text and hide the mask button on both selection toolbars. Turning it back on restores saved masks.
 - Separate toolbars for a new selection, an existing highlight, and a selection inside a highlight
 - A sidebar for locating, editing, copying, and deleting highlights
-- With recall mode on, select text on the page or inside a highlight and click Recall mask. Hover to preview or click to toggle the answer. After revealing it, click × in the upper right to delete the mask. Masks stay local to the page and account and do not sync.
+- With recall mode on, select text on the page or inside a highlight and click Recall mask. Hover to preview or click to toggle the answer. After revealing it, click × in the upper right to delete the mask. Mask creation and deletion sync across devices signed in to the same account.
 - Markdown export designed for Obsidian
 - Streaming AI explanations and everyday examples for selected text after sign-in, with an option to add them to notes
 - Settings for English or Chinese UI, the default highlight color, and model connections
@@ -57,12 +57,14 @@ The language preference applies to the popup, Settings, page toolbars, note edit
 
 ## Local-first storage and sync
 
-Highlights, notes, and tags are always committed to the extension's IndexedDB first. Local features continue to work while signed out, offline, or when Supabase is temporarily unavailable.
+Highlights, notes, tags, and masks are always committed to the extension's IndexedDB first. Local features continue to work while signed out, offline, or when Supabase is temporarily unavailable.
+
+The first sync after upgrading automatically uploads existing masks for the signed-in account. Guest masks remain local and are never imported at sign-in. Recall mode stays in the browser and reveal progress stays on the page. Identical selectors on the same URL merge. Overlapping masks at their original positions are retained. The earliest start wins, with longer masks taking priority at the same start.
 
 After sign-in, synchronization runs automatically:
 
 - after sign-in, background startup, or opening a regular web page
-- after creating, editing, or deleting a highlight
+- after creating, editing, or deleting a highlight, or creating or deleting a mask
 - every five minutes as a fallback check
 
 Expand **Cloud sync** in the popup to sign in, check the account, or sign out. When signed in, use the refresh icon to sync now. Errors remain visible when the account details are collapsed. A new computer signed in to the same account downloads the cloud data and restores it locally. Local changes that have not reached Supabase cannot be recovered if the local database is deleted.
@@ -126,6 +128,7 @@ The `src/` root contains only the background, content, popup, and options build 
 ## Data and security
 
 - Local records are stored in IndexedDB under the extension origin.
+- Signing in automatically syncs existing and new masks to Supabase, including the canonical URL, selected text, offsets, surrounding context (up to 80 UTF-16 code units per side), ID and creation time. After deletion syncs, only identifiers, timestamps and sequence numbers needed for deletion and deduplication remain. Masks do not trigger AI requests.
 - The Supabase session and model connection settings are stored in `chrome.storage.local` and are not written into the page DOM.
 - The client contains only a Supabase publishable key.
 - Cloud writes use an authenticated RPC, with Row Level Security isolating user data.

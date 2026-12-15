@@ -13,6 +13,8 @@ import type {
   OutboxMutation,
   PageRecord,
   SyncEntityType,
+  SyncPayload,
+  SyncStream,
   SyncBatchResult,
   SyncStateRecord,
 } from "../shared/types";
@@ -86,7 +88,7 @@ export const recallStorage: RecallMaskStorage = {
     const { start, end, exact, prefix, suffix } = selector;
     const { canonicalUrl } = page;
     const table = database.recallMasks;
-    return database.transaction("rw", table, async () => {
+    return database.transaction("rw", table, database.outbox, async () => {
       const ids = await table.where("canonicalUrl").equals(canonicalUrl).primaryKeys();
       const expected = new Set(expectedIds);
       if (ids.length !== expectedIds.length || ids.some((id) => !expected.has(id))) {
@@ -97,17 +99,23 @@ export const recallStorage: RecallMaskStorage = {
         createdAt: new Date().toISOString(),
       };
       await table.add(record);
+      if (page.scope !== "guest") await enqueueSnapshot("recall_mask", record, database);
       return record;
     });
   },
   async deleteRecallMask(page, id) {
     const database = maskDatabase(page);
     const table = database.recallMasks;
-    await database.transaction("rw", table, async () => {
+    await database.transaction("rw", table, database.outbox, async () => {
       const record = await table.get(id);
       if (!record) return;
       if (record.canonicalUrl !== page.canonicalUrl) throw new Error("PAGE_MISMATCH");
       await table.delete(id);
+      if (page.scope !== "guest") {
+        // A create may already be in flight. Always send the delete, without retaining the text.
+        await database.outbox.where("[entityType+entityId]").equals(["recall_mask", id]).delete();
+        await enqueueSnapshot("recall_mask", { id, deletedAt: new Date().toISOString() }, database);
+      }
     });
   },
 };
@@ -330,10 +338,12 @@ export async function getOutboxBatch(
   limit = 100,
   now = new Date(),
   database: LiucaiDatabase = db,
+  stream: SyncStream = "library",
 ): Promise<OutboxMutation[]> {
   const cutoff = now.getTime();
   const records = await database.outbox.toArray();
   return records
+    .filter((record) => (record.entityType === "recall_mask") === (stream === "masks"))
     .filter((record) => (record.retryCount ?? 0) < MAX_SYNC_ATTEMPTS)
     .filter((record) => !record.nextAttemptAt || Date.parse(record.nextAttemptAt) <= cutoff)
     .sort((left, right) => {
@@ -376,8 +386,10 @@ export async function recordSyncFailure(
   });
 }
 
-export async function getSyncCursor(userId: string, database: LiucaiDatabase = db): Promise<number> {
-  return (await database.syncState.get(cursorKey(userId)))?.cursor ?? 0;
+export async function getSyncCursor(
+  userId: string, database: LiucaiDatabase = db, stream: SyncStream = "library",
+): Promise<number> {
+  return (await database.syncState.get(cursorKey(userId, stream)))?.cursor ?? 0;
 }
 
 export async function getSyncState(
@@ -389,13 +401,25 @@ export async function getSyncState(
 
 export async function bindLocalDatabaseToUser(userId: string): Promise<LiucaiDatabase> {
   const database = await activateLocalDatabase(userId);
-  await database.transaction("rw", database.pages, database.highlights, database.outbox, database.syncState, async () => {
+  const tables = [database.pages, database.highlights, database.outbox, database.syncState, database.recallMasks];
+  await database.transaction("rw", tables, async () => {
     const binding = await database.syncState.get("bound-account");
     if (binding?.userId && binding.userId !== userId) {
       throw new Error("账号本地数据库的绑定信息不一致，已停止同步。");
     }
     if (!binding) {
       await database.syncState.put({ key: "bound-account", cursor: 0, userId });
+    }
+
+    // An existing account can already have a library cursor from before mask sync.
+    const maskKey = cursorKey(userId, "masks");
+    if (!await database.syncState.get(maskKey)) {
+      const pending = new Set((await database.outbox.toArray())
+        .filter((m) => m.entityType === "recall_mask").map((m) => m.entityId));
+      for (const mask of await database.recallMasks.toArray()) {
+        if (!pending.has(mask.id)) await enqueueSnapshot("recall_mask", mask, database);
+      }
+      await database.syncState.put({ key: maskKey, cursor: 0, userId });
     }
 
     const bootstrapKey = `bootstrap:${userId}`;
@@ -423,17 +447,27 @@ export async function applySyncBatch(
   userId: string,
   result: SyncBatchResult,
   database: LiucaiDatabase = db,
+  stream: SyncStream = "library",
 ): Promise<void> {
   await database.transaction(
     "rw",
-    database.pages,
-    database.highlights,
-    database.outbox,
-    database.syncState,
+    stream === "masks" ? [database.recallMasks, database.outbox, database.syncState]
+      : [database.pages, database.highlights, database.outbox, database.syncState],
     async () => {
       await database.outbox.bulkDelete(result.acknowledgedMutationIds);
 
       for (const change of result.changes) {
+        if (change.entityType === "recall_mask") {
+          const pending = database.outbox.where("[entityType+entityId]").equals(["recall_mask", change.entityId]);
+          if (change.operation === "delete") {
+            // Mask IDs are immutable. A remote tombstone also supersedes a stale local create.
+            await pending.filter((m) => m.operation === "upsert").delete();
+            await database.recallMasks.delete(change.entityId);
+          } else if (!await pending.count()) {
+            await database.recallMasks.put(change.payload as RecallMask);
+          }
+          continue;
+        }
         if (await hasPendingLocalChange(change.entityType, change.entityId, change.payload, database)) continue;
 
         if (change.entityType === "page") {
@@ -446,7 +480,7 @@ export async function applySyncBatch(
       }
 
       await database.syncState.put({
-        key: cursorKey(userId),
+        key: cursorKey(userId, stream),
         cursor: result.nextCursor,
         userId,
         lastSyncedAt: new Date().toISOString(),
@@ -458,7 +492,7 @@ export async function applySyncBatch(
 async function hasPendingLocalChange(
   entityType: SyncEntityType,
   entityId: string,
-  payload: PageRecord | HighlightRecord | HighlightDeletePayload,
+  payload: SyncPayload,
   database: LiucaiDatabase,
 ): Promise<boolean> {
   const direct = await database.outbox
@@ -558,8 +592,8 @@ function pickHighlightFields(payload: HighlightRecord): HighlightRecord {
   };
 }
 
-function cursorKey(userId: string): string {
-  return `cursor:${userId}`;
+function cursorKey(userId: string, stream: SyncStream = "library"): string {
+  return stream === "masks" ? `masks:cursor:${userId}` : `cursor:${userId}`;
 }
 
 function assertNoteWithinLimit(note: string): void {
@@ -568,7 +602,7 @@ function assertNoteWithinLimit(note: string): void {
 
 async function enqueueSnapshot(
   entityType: SyncEntityType,
-  payload: PageRecord | HighlightRecord,
+  payload: SyncPayload,
   database: LiucaiDatabase,
 ): Promise<void> {
   await database.outbox.add({

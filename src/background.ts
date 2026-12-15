@@ -93,8 +93,13 @@ async function handleRequest(
       switch (request.type) {
         case "LIUCAI_STORAGE_GET_RECALL_MASKS": return await recallStorage.getRecallMasks(request.page);
         case "LIUCAI_STORAGE_ADD_RECALL_MASK":
-          return await recallStorage.addRecallMask(request.page, request.selector, request.expectedIds);
-        case "LIUCAI_STORAGE_DELETE_RECALL_MASK": return await recallStorage.deleteRecallMask(request.page, request.id);
+        case "LIUCAI_STORAGE_DELETE_RECALL_MASK": {
+          const result = request.type === "LIUCAI_STORAGE_ADD_RECALL_MASK"
+            ? await recallStorage.addRecallMask(request.page, request.selector, request.expectedIds)
+            : await recallStorage.deleteRecallMask(request.page, request.id);
+          if (request.page.scope !== "guest") void triggerSync().catch(() => undefined);
+          return result;
+        }
       }
     } catch (error) {
       if (error instanceof Error && ["INVALID_MASK", "SCOPE_CHANGED", "PAGE_MISMATCH", "STALE_MASKS"].includes(error.message)) {

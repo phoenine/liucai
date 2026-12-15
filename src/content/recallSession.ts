@@ -138,7 +138,7 @@ export class RecallSession {
     if (pending) void this.load();
   }
 
-  async load(): Promise<void> {
+  async load(onlyIfChanged = false): Promise<void> {
     if (!this.active) return;
     if (this.busy) {
       this.pendingLoad = true;
@@ -151,6 +151,9 @@ export class RecallSession {
       const { records, globalEnabled } = await this.readState();
       if (!this.active) return;
       if (this.pendingLoad) return;
+      // An immutable mask echoed by the server should not disturb focus or an active selection.
+      if (onlyIfChanged && this.loaded && this.enabled === globalEnabled
+        && records.length === this.records.length && records.every((record, i) => record.id === this.records[i].id)) return;
       this.records = records;
       this.loaded = true;
       this.setMode(globalEnabled);
@@ -253,8 +256,7 @@ export class RecallSession {
       await recallStorage.deleteRecallMask(this.page, id);
       if (!this.active) return;
       this.records = this.records.filter((record) => record.id !== id);
-      this.dom.removeMask(id);
-      this.changed();
+      this.render();
     } catch {
       if (!this.active) return;
       try {
@@ -262,8 +264,7 @@ export class RecallSession {
         if (!this.active) return;
         if (!records.some((record) => record.id === id)) {
           this.records = records;
-          this.dom.removeMask(id);
-          this.changed();
+          this.render();
           return;
         }
       } catch {

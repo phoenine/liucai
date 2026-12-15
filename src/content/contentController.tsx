@@ -24,6 +24,7 @@ import {
   AI_AUTH_STATE_STORAGE_KEY,
   LOCAL_DATABASE_SCOPE_STORAGE_KEY,
   RECALL_MODE_STORAGE_KEY,
+  RECALL_SYNC_STORAGE_KEY,
   isAiStreamUpdate,
   isPageStatusRequest,
   isSetSiteDisabledRequest,
@@ -389,6 +390,12 @@ export class ContentController {
           .run(() => this.recall?.syncGlobalMode(enabled) ?? Promise.resolve())
           .catch((error) => this.reportError("recall mode sync", error));
       }
+      if (Object.keys(changes).length === 1) return;
+    }
+
+    if (changes[RECALL_SYNC_STORAGE_KEY] && !changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]) {
+      void this.transitions.run(() => this.recall?.load(true) ?? Promise.resolve())
+        .catch((error) => this.reportError("recall sync", error));
       if (Object.keys(changes).length === 1) return;
     }
 

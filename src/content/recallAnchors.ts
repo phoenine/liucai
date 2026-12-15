@@ -85,12 +85,30 @@ export function withoutConflicts(locations: Map<string, Interval>): Map<string, 
   return safe;
 }
 
+// Independently created masks may overlap at their original offsets. Prefer the leftmost,
+// then longest, then lowest ID. Relocation collisions still require the stricter safety check.
+export function selectOriginalMasks(locations: Map<string, Interval>): Map<string, Interval> {
+  const selected = new Map<string, Interval>();
+  let end = 0;
+  for (const [id, interval] of [...locations].sort(([a, x], [b, y]) =>
+    x.start - y.start || y.end - x.end || a.localeCompare(b))) {
+    if (interval.start < end) continue;
+    selected.set(id, interval);
+    end = interval.end;
+  }
+  return selected;
+}
+
 export function locateMasks(snapshot: DocumentTextSnapshot, records: RecallMask[]) {
+  const original = new Map<string, Interval>();
   const locations = new Map<string, Interval>();
   for (const record of records) {
     const location = locateMask(snapshot.text, record.selector);
-    if (location && verifiedRange(snapshot, location)) locations.set(record.id, location);
+    if (!location || !verifiedRange(snapshot, location)) continue;
+    const target = location.start === record.selector.start ? original : locations;
+    target.set(record.id, location);
   }
+  for (const [id, location] of selectOriginalMasks(original)) locations.set(id, location);
   return withoutConflicts(locations);
 }
 

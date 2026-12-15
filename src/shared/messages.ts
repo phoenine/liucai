@@ -3,6 +3,7 @@ import type { HighlightLibrary, HighlightRecord, HighlightSelector, RecallMaskPa
 export const AI_AUTH_STATE_STORAGE_KEY = "liucai.ai.signedIn";
 export const LOCAL_DATABASE_SCOPE_STORAGE_KEY = "liucai.storage.scope.v1";
 export const RECALL_MODE_STORAGE_KEY = "liucai.recallMode.enabled";
+export const RECALL_SYNC_STORAGE_KEY = "liucai.recall.syncChanged";
 
 export type PageStatusRequest = { type: "LIUCAI_GET_PAGE_STATUS" };
 export type SetSiteDisabledRequest = { type: "LIUCAI_SET_SITE_DISABLED"; disabled: boolean };

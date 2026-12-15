@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isStorageRequest } from "../src/shared/messages.ts";
 import { matchesRecallPage } from "../src/content/url.ts";
-import { locateMask, maskConflict, withoutConflicts } from "../src/content/recallAnchors.ts";
+import { locateMask, maskConflict, selectOriginalMasks, withoutConflicts } from "../src/content/recallAnchors.ts";
 import { reconcileMode, toggleMask } from "../src/content/recallMode.ts";
 import {
   loadRecallModeEnabled,
@@ -70,6 +70,16 @@ test("page boundaries provide no score and a unique old offset cannot override c
   const whole = { ...first, suffix: "" };
   assert.deepEqual(locateMask("X", whole), { start: 0, end: 1 });
   assert.equal(locateMask("zX", whole), null);
+});
+
+test("cross-device overlaps pick the same original masks regardless of arrival order", () => {
+  const entries: [string, { start: number; end: number }][] = [
+    ["short", { start: 1, end: 3 }], ["long", { start: 1, end: 5 }],
+    ["overlap", { start: 4, end: 8 }], ["next", { start: 5, end: 9 }],
+  ];
+  for (const order of [entries, [...entries].reverse()]) {
+    assert.deepEqual([...selectOriginalMasks(new Map(order)).keys()], ["long", "next"]);
+  }
 });
 
 test("isolates nested and chained collisions, allows adjacent and distant identical text", () => {
