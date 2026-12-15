@@ -74,7 +74,9 @@ export interface HighlightDeletePayload {
   deletedAt: string;
 }
 
-export type SyncEntityType = "page" | "highlight";
+export type SyncEntityType = "page" | "highlight" | "recall_mask";
+export type SyncStream = "library" | "masks";
+export type SyncPayload = PageRecord | HighlightRecord | RecallMask | HighlightDeletePayload;
 export type SyncOperation = "upsert" | "delete";
 
 export interface OutboxMutation {
@@ -82,7 +84,7 @@ export interface OutboxMutation {
   entityType: SyncEntityType;
   entityId: string;
   operation: SyncOperation;
-  payload: PageRecord | HighlightRecord;
+  payload: SyncPayload;
   createdAt: string;
   retryCount: number;
   nextAttemptAt?: string;
@@ -103,7 +105,7 @@ export interface RemoteChange {
   entityId: string;
   operation: SyncOperation;
   revision: number;
-  payload: PageRecord | HighlightRecord | HighlightDeletePayload;
+  payload: SyncPayload;
 }
 
 export interface SyncBatchResult {

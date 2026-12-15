@@ -130,6 +130,25 @@ test("load restores saved masks across navigation when global recall is enabled 
   assert.equal(marks.size, 0);
 });
 
+test("sync reload preserves a revealed mask, avoids echo redraws and removes deleted masks", async () => {
+  rows = [mask];
+  const tab = session();
+  await tab.load();
+  const marks = (tab.dom as unknown as { marks: Map<string, unknown> }).marks;
+  const original = marks.get(mask.id);
+  assert.ok(original);
+  await tab.load(true);
+  assert.equal(marks.get(mask.id), original);
+  assert.ok(tab.dom.mode.enabled);
+  (tab.dom.mode.progressById as Map<string, { state: "revealed" }>).set(mask.id, { state: "revealed" });
+  rows.push({ ...mask, id: "other", selector: { ...selector, exact: "xyz" } });
+  await tab.load(true);
+  assert.equal(tab.dom.mode.progressById.get(mask.id)?.state, "revealed");
+  rows = [];
+  await tab.load(true);
+  assert.equal(marks.size, 0);
+});
+
 test("deleting a mask removes only that mask and survives across global recall toggles", async () => {
   const a = session(), b = session();
   await b.load();

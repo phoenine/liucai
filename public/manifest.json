@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "六彩 Liucai",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "个人自用的本地网页高亮与批注 Chrome 插件。",
   "permissions": ["storage", "unlimitedStorage", "activeTab", "alarms", "favicon"],
   "host_permissions": ["<all_urls>"],

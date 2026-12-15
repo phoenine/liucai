@@ -58,7 +58,8 @@ function PopupApp() {
   const [password, setPassword] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const [syncExpanded, setSyncExpanded] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
+  const [authAction, setAuthAction] = useState<"auth" | "LIUCAI_SYNC_SIGN_OUT" | "LIUCAI_SYNC_RETRY" | null>(null);
+  const authBusy = authAction !== null;
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const locale = resolveInterfaceLocale(preferences.general.interfaceLanguage);
@@ -134,7 +135,7 @@ function PopupApp() {
       setAuthNotice(copy.authValidation);
       return;
     }
-    setAuthBusy(true);
+    setAuthAction("auth");
     setAuthNotice(null);
     try {
       const next = await sendSyncRequest({
@@ -151,13 +152,13 @@ function PopupApp() {
     } catch (error) {
       setAuthNotice(error instanceof Error ? error.message : String(error));
     } finally {
-      setAuthBusy(false);
+      setAuthAction(null);
     }
   }
 
   async function runSyncAction(type: "LIUCAI_SYNC_SIGN_OUT" | "LIUCAI_SYNC_RETRY"): Promise<void> {
     if (authBusy) return;
-    setAuthBusy(true);
+    setAuthAction(type);
     setAuthNotice(null);
     try {
       const next = await sendSyncRequest({ type }, copy.syncUnavailable);
@@ -166,7 +167,24 @@ function PopupApp() {
     } catch (error) {
       setAuthNotice(error instanceof Error ? error.message : String(error));
     } finally {
-      setAuthBusy(false);
+      setAuthAction(null);
+    }
+  }
+
+  async function syncNow(button: HTMLButtonElement): Promise<void> {
+    if (authBusy) return;
+    const icon = button.querySelector("svg");
+    const spin = icon && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? icon.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], {
+        duration: 700, iterations: Infinity,
+      })
+      : null;
+    try {
+      await runSyncAction("LIUCAI_SYNC_RETRY");
+    } finally {
+      // Finish the current turn even for instant replies, without delaying the sync result.
+      const effect = spin?.effect;
+      if (effect) effect.updateTiming({ iterations: (effect.getComputedTiming().currentIteration ?? 0) + 1 });
     }
   }
 
@@ -259,9 +277,10 @@ function PopupApp() {
             <button
               className="lc-popup__retry"
               aria-label={copy.syncNow}
+              aria-busy={authAction === "LIUCAI_SYNC_RETRY"}
               title={copy.syncNow}
               disabled={authBusy}
-              onClick={() => void runSyncAction("LIUCAI_SYNC_RETRY")}
+              onClick={(event) => void syncNow(event.currentTarget)}
               type="button"
             >
               <ArrowsClockwiseIcon aria-hidden="true" size={18} />
@@ -278,7 +297,7 @@ function PopupApp() {
                 ) : null}
               </span>
               <button disabled={authBusy} onClick={() => void runSyncAction("LIUCAI_SYNC_SIGN_OUT")} type="button">
-                {authBusy ? copy.working : copy.signOut}
+                {authAction === "LIUCAI_SYNC_SIGN_OUT" ? copy.working : copy.signOut}
               </button>
             </div>
           ) : null}

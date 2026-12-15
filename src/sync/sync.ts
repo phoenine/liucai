@@ -15,17 +15,19 @@ import {
 import {
   AI_AUTH_STATE_STORAGE_KEY,
   LOCAL_DATABASE_SCOPE_STORAGE_KEY,
+  RECALL_SYNC_STORAGE_KEY,
   type SyncStatus,
 } from "../shared/messages";
 import { getSupabaseClient } from "./supabaseClient";
-import { parseSyncBatchResult, toRemoteMutations } from "./syncProtocol";
+import { parseMaskBatchResult, parseSyncBatchResult, toRemoteMutations } from "./syncProtocol";
+import type { SyncStream } from "../shared/types";
 
 const ALARM_NAME = "liucai-sync";
 /** Passed to `getOutboxBatch` as `now` to make it disregard every recorded backoff. */
 const IGNORE_BACKOFF = new Date(8640000000000000);
 let activeSync: Promise<void> | null = null;
-/** Set when a forced sync is asked for while one is already running. */
-let forceRequested = false;
+/** A mutation may arrive after its stream has finished while the other stream is still running. */
+let rerun: "normal" | "force" | undefined;
 let initialization: Promise<void> | null = null;
 let accountTransition: Promise<unknown> = Promise.resolve();
 
@@ -133,21 +135,21 @@ export async function retrySync(): Promise<SyncStatus> {
 
 export function triggerSync(force = false): Promise<void> {
   if (activeSync) {
-    // The in-flight run has already taken its batch, so a forced request arriving now would do
-    // nothing at all — remember it and serve it with one more run when this one finishes.
-    if (force) forceRequested = true;
+    if (force) rerun = "force";
+    else rerun ??= "normal";
     return activeSync;
   }
   activeSync = (async () => {
     try {
       await runSync(force);
-      while (forceRequested) {
-        forceRequested = false;
-        await runSync(true);
+      while (rerun) {
+        const nextForce = rerun === "force";
+        rerun = undefined;
+        await runSync(nextForce);
       }
     } finally {
       activeSync = null;
-      forceRequested = false;
+      rerun = undefined;
     }
   })();
   return activeSync;
@@ -161,36 +163,49 @@ async function runSync(force: boolean): Promise<void> {
   if (sessionError || !user) return;
 
   const database = await bindLocalDatabaseToUser(user.id);
-  let lastBatchIds: string[] = [];
-  try {
-    for (let round = 0; round < 20; round += 1) {
-      if (!isActiveLocalDatabase(database, user.id)) return;
-      const batch = await getOutboxBatch(100, force ? IGNORE_BACKOFF : new Date(), database);
-      lastBatchIds = batch.map((mutation) => mutation.mutationId);
-      const cursor = await getSyncCursor(user.id, database);
-      const { data: response, error } = await client.rpc("apply_sync_batch", {
-        p_mutations: toRemoteMutations(batch),
-        p_after_sequence: cursor,
-        p_batch_limit: 500,
-      });
-      if (error) throw new Error(error.message);
+  // Each stream owns its cursor and retries. A missing mask migration cannot block library sync.
+  const syncStream = async (stream: SyncStream) => {
+    const masks = stream === "masks";
+    let lastBatchIds: string[] = [];
+    try {
+      for (let round = 0; round < 20; round += 1) {
+        if (!isActiveLocalDatabase(database, user.id)) return;
+        const batch = await getOutboxBatch(100, force ? IGNORE_BACKOFF : new Date(), database, stream);
+        lastBatchIds = batch.map((mutation) => mutation.mutationId);
+        const cursor = await getSyncCursor(user.id, database, stream);
+        const { data: response, error } = await client.rpc(masks ? "apply_recall_mask_batch" : "apply_sync_batch", {
+          ...(masks ? { p_expected_user_id: user.id } : {}),
+          p_mutations: toRemoteMutations(batch),
+          p_after_sequence: cursor,
+          p_batch_limit: 500,
+        });
+        if (error) throw new Error(error.message);
 
-      const result = parseSyncBatchResult(response);
-      if (!isActiveLocalDatabase(database, user.id)) return;
-      await applySyncBatch(user.id, result, database);
-      if (result.changes.length > 0) {
-        await chrome.storage.local.set({ "liucai.sync.changedAt": Date.now() });
+        const result = masks ? parseMaskBatchResult(response, cursor, lastBatchIds) : parseSyncBatchResult(response);
+        if (!isActiveLocalDatabase(database, user.id)) return;
+        if (masks) await applySyncBatch(user.id, result, database, stream);
+        else await applySyncBatch(user.id, result, database);
+        if (result.changes.length > 0) {
+          const key = masks ? RECALL_SYNC_STORAGE_KEY : "liucai.sync.changedAt";
+          await chrome.storage.local.set({ [key]: Date.now() });
+        }
+        if (!result.hasMore && batch.length === 0) return;
       }
-      if (!result.hasMore && batch.length === 0) return;
+      // The round cap bounds a single wake-up. Work is still pending, so schedule a prompt follow-up
+      // rather than stalling quietly until the next regular interval.
+      chrome.alarms.create(ALARM_NAME, { when: Date.now() + 1_000, periodInMinutes: 5 });
+    } catch (error) {
+      const message = masks ? "回忆遮罩同步失败，请稍后重试。" : error instanceof Error ? error.message : String(error);
+      if (lastBatchIds.length > 0) await recordSyncFailure(lastBatchIds, message, database);
+      throw new Error(message);
     }
-    // The round cap bounds a single wake-up. Work is still pending, so schedule a prompt follow-up
-    // rather than stalling quietly until the next regular interval.
-    chrome.alarms.create(ALARM_NAME, { when: Date.now() + 1_000, periodInMinutes: 5 });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (lastBatchIds.length > 0) await recordSyncFailure(lastBatchIds, message, database);
+  };
+  const streams = await Promise.allSettled([syncStream("library"), syncStream("masks")]);
+  const failed = streams.find((result) => result.status === "rejected");
+  if (failed) {
+    const message = failed.reason.message;
     await recordSyncStateError(user.id, message, database);
-    throw error;
+    if (streams[0].status === "rejected") throw failed.reason;
   }
 }
 

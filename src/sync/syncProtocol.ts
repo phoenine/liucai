@@ -1,9 +1,11 @@
+import { isMaskSelector } from "../shared/messages.ts";
 import type {
   HighlightDeletePayload,
   HighlightRecord,
   OutboxMutation,
   PageRecord,
   RemoteChange,
+  RecallMask,
   SyncBatchResult,
 } from "../shared/types";
 
@@ -13,11 +15,58 @@ export function toRemoteMutations(mutations: OutboxMutation[]) {
     entityType,
     entityId,
     operation,
-    payload,
+    payload: entityType === "recall_mask" && operation === "upsert"
+      ? maskSnapshot(payload as RecallMask) : payload,
   }));
 }
 
+function maskSnapshot({ id, canonicalUrl, createdAt, selector }: RecallMask): RecallMask {
+  const { start, end, exact, prefix, suffix } = selector;
+  // The 80-code-unit context slice in 1.1.0 can split an emoji. PostgreSQL JSON rejects lone surrogates.
+  return { id, canonicalUrl, createdAt, selector: {
+    start, end, exact, prefix: prefix.replace(/^[\uDC00-\uDFFF]/, ""), suffix: suffix.replace(/[\uD800-\uDBFF]$/, ""),
+  } };
+}
+
 export function parseSyncBatchResult(value: unknown): SyncBatchResult {
+  return parseBatch(value, parseRemoteChange);
+}
+
+export function parseMaskBatchResult(value: unknown, cursor: number, sent: string[]): SyncBatchResult {
+  const result = parseBatch(value, parseMaskChange);
+  const acknowledged = new Set(result.acknowledgedMutationIds);
+  if (result.acknowledgedMutationIds.length !== sent.length || !sent.every((id) => acknowledged.has(id))) {
+    throw new Error("遮罩同步确认列表与请求不符。");
+  }
+  for (const change of result.changes) {
+    if (change.sequence <= cursor) throw new Error("遮罩同步顺序无效。");
+    cursor = change.sequence;
+  }
+  if (cursor !== result.nextCursor || (result.hasMore && !result.changes.length)) {
+    throw new Error("遮罩同步游标无效。");
+  }
+  return result;
+}
+
+function parseMaskChange(value: unknown): RemoteChange {
+  if (!isObject(value) || value.entityType !== "recall_mask" || !isNonNegativeInteger(value.sequence)
+    || !isString(value.entityId) || !isObject(value.payload) || value.payload.id !== value.entityId) {
+    throw new Error("遮罩同步记录无效。");
+  }
+  const { sequence, entityId, operation, payload } = value;
+  const base = { sequence, revision: sequence, entityId, entityType: "recall_mask" } as const;
+  if (operation === "delete" && isString(payload.deletedAt)) {
+    return { ...base, operation, payload: { id: entityId, deletedAt: payload.deletedAt } };
+  }
+  const { canonicalUrl, createdAt, selector } = payload;
+  if (operation !== "upsert" || !isString(canonicalUrl) || !URL.canParse(canonicalUrl)
+    || !/^(https?|file):/.test(canonicalUrl) || !isString(createdAt) || !isMaskSelector(selector)) {
+    throw new Error("遮罩同步内容无效。");
+  }
+  return { ...base, operation, payload: maskSnapshot({ id: entityId, canonicalUrl, createdAt, selector }) };
+}
+
+function parseBatch(value: unknown, parseChange: (value: unknown) => RemoteChange): SyncBatchResult {
   if (!isObject(value)) throw new Error("同步服务返回了无效响应。");
   const acknowledgedMutationIds = value.acknowledgedMutationIds;
   const changes = value.changes;
@@ -31,7 +80,7 @@ export function parseSyncBatchResult(value: unknown): SyncBatchResult {
 
   return {
     acknowledgedMutationIds,
-    changes: changes.map(parseRemoteChange),
+    changes: changes.map(parseChange),
     nextCursor: value.nextCursor,
     hasMore: value.hasMore,
   };
