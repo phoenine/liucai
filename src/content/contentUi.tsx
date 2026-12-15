@@ -4,6 +4,7 @@ import {
   ListBulletsIcon,
   NotePencilIcon,
   PaletteIcon,
+  RectangleDashedIcon,
   SparkleIcon,
   TagIcon,
   TrashIcon,
@@ -39,6 +40,7 @@ export function SelectionToolbar(props: {
   onNote: () => void;
   onTags: () => void;
   onAi?: () => void;
+  onMask?: () => void;
 }) {
   return (
     <>
@@ -62,18 +64,31 @@ export function SelectionToolbar(props: {
           <SparkleIcon aria-hidden weight="regular" />
         </IconButton>
       ) : null}
+      {props.onMask && <IconButton kind="mask" label={props.copy.recall.mask} onClick={props.onMask}>
+        <RectangleDashedIcon aria-hidden weight="regular" />
+      </IconButton>}
     </>
   );
 }
 
 export function LearningToolbar(props: {
   copy: ContentCopy;
-  onAi: () => void;
+  onAi?: () => void;
+  onMask?: () => void;
+  onCopy: () => void;
 }) {
   return (
-    <IconButton kind="ai" label={props.copy.aiUnderstanding} onClick={props.onAi}>
-      <SparkleIcon aria-hidden weight="regular" />
-    </IconButton>
+    <>
+      {props.onAi && <IconButton kind="ai" label={props.copy.aiUnderstanding} onClick={props.onAi}>
+        <SparkleIcon aria-hidden weight="regular" />
+      </IconButton>}
+      {props.onMask && <IconButton kind="mask" label={props.copy.recall.mask} onClick={props.onMask}>
+        <RectangleDashedIcon aria-hidden weight="regular" />
+      </IconButton>}
+      <IconButton kind="copy" label={props.copy.recall.copy} onClick={props.onCopy}>
+        <CopyIcon aria-hidden />
+      </IconButton>
+    </>
   );
 }
 
@@ -267,6 +282,28 @@ export function ExistingHighlightToolbar(props: {
         </div>
       ) : null}
     </>
+  );
+}
+
+export function RecallDeleteButton(props: {
+  label: string;
+  onDelete: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="liucai-recall-delete"
+      title={props.label}
+      aria-label={props.label}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.nativeEvent.isTrusted) return;
+        props.onDelete();
+      }}
+    >
+      <XIcon aria-hidden weight="bold" />
+    </button>
   );
 }
 
@@ -467,7 +504,9 @@ function HighlightSidebarItem(props: {
               <button
                 data-danger="true"
                 disabled={deleteState === "deleting"}
-                onClick={handleDelete}
+                onClick={(event) => {
+                  if (event.nativeEvent.isTrusted) handleDelete();
+                }}
               >
                 {deleteState === "deleting" ? props.copy.deleting : props.copy.confirmDelete}
               </button>
@@ -526,6 +565,7 @@ function IconButton(props: { kind: string; label: string; children: ReactNode; o
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (!event.nativeEvent.isTrusted) return;
         props.onClick();
       }}
     >

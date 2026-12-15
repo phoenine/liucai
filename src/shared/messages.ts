@@ -1,7 +1,8 @@
-import type { HighlightLibrary, HighlightRecord } from "./types";
+import type { HighlightLibrary, HighlightRecord, HighlightSelector, RecallMaskPage } from "./types";
 
 export const AI_AUTH_STATE_STORAGE_KEY = "liucai.ai.signedIn";
 export const LOCAL_DATABASE_SCOPE_STORAGE_KEY = "liucai.storage.scope.v1";
+export const RECALL_MODE_STORAGE_KEY = "liucai.recallMode.enabled";
 
 export type PageStatusRequest = { type: "LIUCAI_GET_PAGE_STATUS" };
 export type SetSiteDisabledRequest = { type: "LIUCAI_SET_SITE_DISABLED"; disabled: boolean };
@@ -77,7 +78,7 @@ export interface PageStatus {
   highlightCount: number;
   noteCount: number;
   tagCount: number;
-  maskCount: number;
+  maskCount: number | null;
   disabled: boolean;
 }
 
@@ -88,7 +89,13 @@ export interface PageStatusError {
 
 export type PageStatusResponse = PageStatus | PageStatusError;
 
+export type RecallMaskRequest =
+  | { type: "LIUCAI_STORAGE_GET_RECALL_MASKS"; page: RecallMaskPage }
+  | { type: "LIUCAI_STORAGE_ADD_RECALL_MASK"; page: RecallMaskPage; selector: HighlightSelector; expectedIds: readonly string[] }
+  | { type: "LIUCAI_STORAGE_DELETE_RECALL_MASK"; page: RecallMaskPage; id: string };
+
 export type StorageRequest =
+  | RecallMaskRequest
   | {
     type: "LIUCAI_STORAGE_UPSERT_PAGE";
     canonicalUrl: string;
@@ -120,6 +127,40 @@ export function isSetSiteDisabledRequest(message: unknown): message is SetSiteDi
   );
 }
 
+const MASK_TYPES = new Set<string>([
+  "LIUCAI_STORAGE_GET_RECALL_MASKS",
+  "LIUCAI_STORAGE_ADD_RECALL_MASK",
+  "LIUCAI_STORAGE_DELETE_RECALL_MASK",
+]);
+
+export function hasRecallMaskType(message: unknown): boolean {
+  return !!message && typeof message === "object" && MASK_TYPES.has((message as StorageRequest).type);
+}
+
+export function isMaskSelector(value: unknown): value is HighlightSelector {
+  const s = value as HighlightSelector;
+  return !!s && typeof s.exact === "string" && s.exact.length > 0 && s.exact === s.exact.trim()
+    && typeof s.prefix === "string" && s.prefix.length <= 80
+    && typeof s.suffix === "string" && s.suffix.length <= 80
+    && Number.isSafeInteger(s.start) && Number.isSafeInteger(s.end)
+    && s.start >= 0 && s.end - s.start === s.exact.length;
+}
+
+export function isRecallMaskRequest(message: unknown): message is RecallMaskRequest {
+  if (!hasRecallMaskType(message)) return false;
+  const request = message as RecallMaskRequest;
+  const page = request.page;
+  if (!page || typeof page.scope !== "string" || !/^(guest|account:\S+)$/.test(page.scope)
+    || typeof page.canonicalUrl !== "string" || !URL.canParse(page.canonicalUrl)) return false;
+  switch (request.type) {
+    case "LIUCAI_STORAGE_GET_RECALL_MASKS": return true;
+    case "LIUCAI_STORAGE_DELETE_RECALL_MASK": return isRequestId(request.id);
+    case "LIUCAI_STORAGE_ADD_RECALL_MASK":
+      return isMaskSelector(request.selector) && Array.isArray(request.expectedIds)
+        && request.expectedIds.every(isRequestId) && new Set(request.expectedIds).size === request.expectedIds.length;
+  }
+}
+
 const STORAGE_MESSAGE_TYPES = new Set<StorageRequest["type"]>([
   "LIUCAI_STORAGE_UPSERT_PAGE",
   "LIUCAI_STORAGE_GET_ACTIVE_HIGHLIGHTS",
@@ -133,7 +174,7 @@ export function isStorageRequest(message: unknown): message is StorageRequest {
   if (typeof message !== "object" || message === null) {
     return false;
   }
-  return STORAGE_MESSAGE_TYPES.has((message as { type?: StorageRequest["type"] }).type as StorageRequest["type"]);
+  return isRecallMaskRequest(message) || STORAGE_MESSAGE_TYPES.has((message as StorageRequest).type);
 }
 
 const SYNC_MESSAGE_TYPES = new Set<SyncRequest["type"]>([

@@ -1,5 +1,12 @@
 import type { StorageRequest, StorageResponse } from "../shared/messages";
-import type { HighlightRecord, PageRecord } from "../shared/types";
+import type { HighlightRecord, PageRecord, RecallMaskStorage } from "../shared/types";
+
+export const recallStorage: RecallMaskStorage = {
+  getRecallMasks: (page) => sendStorageRequest({ type: "LIUCAI_STORAGE_GET_RECALL_MASKS", page }),
+  addRecallMask: (page, selector, expectedIds) =>
+    sendStorageRequest({ type: "LIUCAI_STORAGE_ADD_RECALL_MASK", page, selector, expectedIds }),
+  deleteRecallMask: (page, id) => sendStorageRequest({ type: "LIUCAI_STORAGE_DELETE_RECALL_MASK", page, id }),
+};
 
 async function sendStorageRequest<T>(request: StorageRequest): Promise<T> {
   const response = await chrome.runtime.sendMessage(request) as StorageResponse<T> | undefined;

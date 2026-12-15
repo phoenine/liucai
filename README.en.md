@@ -14,8 +14,10 @@ Liucai is a Chrome extension for highlighting, annotating, and understanding web
 - Notes and tags for every highlight
 - Hover previews for notes and tags
 - Automatic highlight restoration after reopening a page
+- Recall mode is on by default. Turn it off in the popup to reveal the original text and hide the mask button on both selection toolbars. Turning it back on restores saved masks.
 - Separate toolbars for a new selection, an existing highlight, and a selection inside a highlight
 - A sidebar for locating, editing, copying, and deleting highlights
+- With recall mode on, select text on the page or inside a highlight and click Recall mask. Hover to preview or click to toggle the answer. After revealing it, click × in the upper right to delete the mask. Masks stay local to the page and account and do not sync.
 - Markdown export designed for Obsidian
 - Streaming AI explanations and everyday examples for selected text after sign-in, with an option to add them to notes
 - Settings for English or Chinese UI, the default highlight color, and model connections
@@ -41,6 +43,10 @@ Configure the endpoint, model ID, and credentials in Settings, where you can tes
 
 ## Settings
 
+The popup shows the site, page title, and counts of highlights, notes, distinct tags, and masks. If all four counts are zero, it shows a selection tip. An unknown mask count appears as “—”. Recall mode applies across sites. The disable or enable button at the bottom affects only the current site.
+
+Open **Help & feedback** in the popup footer to see how to select text, edit highlights, select words inside highlights, and use recall masks. No sign-in is required. Use the back button to return to the popup. Only **Report an issue** opens the GitHub feedback form.
+
 Open Settings from the button in the popup header to manage preferences across pages:
 
 - interface language: follow the browser, Simplified Chinese, or English
@@ -59,7 +65,7 @@ After sign-in, synchronization runs automatically:
 - after creating, editing, or deleting a highlight
 - every five minutes as a fallback check
 
-You can also select **Sync now** in the popup. A new computer signed in to the same account downloads the cloud data and restores it locally. Local changes that have not reached Supabase cannot be recovered if the local database is deleted.
+Expand **Cloud sync** in the popup to sign in, check the account, or sign out. When signed in, use the refresh icon to sync now. Errors remain visible when the account details are collapsed. A new computer signed in to the same account downloads the cloud data and restores it locally. Local changes that have not reached Supabase cannot be recovered if the local database is deleted.
 
 Highlights, notes, pending mutations, and sync cursors for guests and each Supabase account are stored in separate IndexedDB databases. Signing out or switching accounts changes the active local database, so content data is never shared across accounts. A legacy database already bound to an account is copied automatically into that account's new database, while the original is retained as a recoverable backup. Interface preferences, per-site switches, and model connection settings remain browser-level settings.
 
@@ -114,7 +120,7 @@ The `src/` root contains only the background, content, popup, and options build 
 - Highlights may not be restored if the source page changes substantially.
 - Cross-device changes are not pushed in real time; an idle device may take up to about five minutes to pull them.
 - AI is available only to signed-in users and requires a model service that supports the OpenAI Responses API.
-- Thinking cards and recall masks are not implemented yet.
+- Thinking cards are not implemented yet.
 - Importing guest data into an account and automatic Obsidian sync are not implemented yet.
 
 ## Data and security

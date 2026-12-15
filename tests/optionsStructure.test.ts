@@ -44,31 +44,60 @@ test("summarizes the current page and keeps a quiet footer", async () => {
   assert.match(popup, /copy\.about/);
   assert.match(popup, /const ABOUT_URL = "https:\/\/github\.com\/phoenine\/liucai";/);
   assert.match(popup, /openExternal\(ABOUT_URL\)/);
-  assert.doesNotMatch(popup, /lc-popup__count|localStorageAction|page\.hostname/);
+  assert.doesNotMatch(popup, /lc-popup__count|localStorageAction/);
+  assert.match(popup, /state\.page\.hostname/);
   assert.match(styles, /\.lc-popup__stats[\s\S]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
-  assert.match(styles, /\.lc-popup\s*\{[^}]*padding:\s*14px;/s);
-  assert.doesNotMatch(styles, /\.lc-popup\s*\{[^}]*(?:border|box-shadow|background):/s);
-  assert.match(styles, /\.lc-popup__card\s*\{[^}]*border-radius:\s*14px;/s);
-  assert.match(styles, /\.lc-popup__footer\s*\{[^}]*border-top:\s*1px solid #edf0f4;[^}]*margin-top:\s*16px;/s);
-  assert.match(styles, /\.lc-popup__footer button\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*box-shadow:\s*none;/s);
-  assert.match(styles, /\.lc-popup__footer button:hover\s*\{[^}]*background:\s*#f1f4f8;/s);
-  assert.doesNotMatch(styles, /\.lc-popup__footer button \+ button::before/);
+  assert.match(styles, /:root\s*\{[^}]*background:\s*#f3f4f7;/s);
+  assert.match(styles, /\.lc-popup\s*\{[^}]*padding:\s*14px 14px 8px;/s);
+  assert.doesNotMatch(styles, /\.lc-popup\s*\{[^}]*(?:background|border-radius|border|box-shadow):/s);
+  assert.match(styles, /\.lc-popup__card\s*\{[^}]*border-radius:\s*15px;/s);
+  assert.match(styles, /\.lc-popup__status\s*\{[^}]*background:\s*linear-gradient\(180deg, #ffffff 0%, #fff7ed 100%\);[^}]*box-shadow: inset 0 0 0 1px #e5e7eb;/s);
+  assert.match(styles, /\.lc-popup__footer::after\s*\{[^}]*pointer-events:\s*none;[^}]*width:\s*1px;/s);
+  assert.doesNotMatch(styles, /\.lc-popup__footer\s*\{[^}]*border-top:/s);
+  assert.match(styles, /\.lc-popup__footer button\s*\{[^}]*flex:\s*1;[^}]*height:\s*34px;/s);
+  assert.match(styles, /\.lc-popup__footer button:hover, .lc-popup__footer button:focus-visible\s*\{[^}]*background:\s*#e8eaf0;/s);
   assert.match(localization, /statMasks: "遮罩"/);
   assert.doesNotMatch(localization, /数据保存到 Chrome IndexedDB/);
-  assert.match(popup, /syncStatus && !syncStatus\.signedIn \? \([\s\S]*copy\.quickActions/);
-  assert.match(styles, /\.lc-popup__site-button\s*\{[^}]*background:\s*#ffffff;[^}]*height:\s*40px;/s);
-  assert.doesNotMatch(styles, /\.lc-popup__site-button--restore/);
-  assert.doesNotMatch(styles, /\.lc-popup__status--disabled/);
-  assert.match(popup, /PencilSimpleIcon[\s\S]*ChatCircleIcon[\s\S]*TagIcon[\s\S]*BrainIcon[\s\S]*weight="regular"/);
-  assert.match(styles, /\.lc-popup__stat-icon--highlight\s*\{[^}]*color:\s*#d97706;/s);
-  assert.match(styles, /\.lc-popup__stat-icon--note\s*\{[^}]*color:\s*#1078f8;/s);
-  assert.match(styles, /\.lc-popup__stat-icon--tag\s*\{[^}]*color:\s*#8040f8;/s);
-  assert.match(styles, /\.lc-popup__stat-icon--mask\s*\{[^}]*color:\s*#f86038;/s);
-  assert.match(styles, /\.lc-popup__stat-value\s*\{[^}]*display:\s*inline-flex;[^}]*font-size:\s*18px;[^}]*justify-content:\s*center;/s);
-  assert.match(styles, /\.lc-popup__stats\[data-disabled="true"\] \.lc-popup__stat-value svg\s*\{[^}]*opacity:\s*0\.55;/s);
-  assert.match(styles, /\.lc-popup__title\s*\{[^}]*font-weight:\s*400;/s);
-  assert.match(localization, /siteDisabled: "此网站已禁用划线"/);
-  assert.match(styles, /\.lc-popup__disabled-note\s*\{[^}]*border-top:\s*1px solid #edf0f4;[^}]*color:\s*#dc2626;/s);
+  assert.match(styles, /\.lc-popup__library-button\s*\{\s*background: #393a41;/);
+  assert.match(styles, /button\[type="submit"\]\s*\{\s*background: #e9ecf1;/);
+  assert.match(styles, /\.lc-popup__site-button\s*\{[^}]*background:\s*#ffffff;[^}]*height:\s*39px;/s);
+  assert.match(styles, /\.lc-popup__site-button\[data-restore="true"\][^{]*\{[^}]*color:\s*#0064cc;/);
+  assert.match(popup, /lc-popup__sync"[\s\S]*lc-popup__site-button"[\s\S]*lc-popup__footer"/);
+  assert.match(popup, /PencilSimpleIcon[\s\S]*ChatCircleIcon[\s\S]*TagIcon[\s\S]*RectangleDashedIcon[\s\S]*weight="regular"/);
+  assert.match(styles, /\.lc-popup__stat-icon--highlight\s*\{[^}]*color:\s*#da8300;/s);
+  assert.match(styles, /\.lc-popup__stat-icon--note\s*\{[^}]*color:\s*#0075ed;/s);
+  assert.match(styles, /\.lc-popup__stat-icon--tag\s*\{[^}]*color:\s*#008779;/s);
+  assert.match(styles, /\.lc-popup__stat-icon--mask\s*\{[^}]*color:\s*#8051df;/s);
+  assert.match(styles, /\.lc-popup__stat-value\s*\{[^}]*display:\s*block;[^}]*font-size:\s*22px;/s);
+  assert.match(styles, /\.lc-popup__stats\[data-disabled="true"\] svg\s*\{[^}]*opacity:\s*0\.55;/s);
+  assert.match(styles, /\.lc-popup__title\s*\{[^}]*font-weight:\s*600;[^}]*-webkit-line-clamp:\s*2;/s);
+  assert.match(localization, /siteDisabled: "划线已禁用"/);
+  assert.match(styles, /\.lc-popup__disabled-note\s*\{[^}]*color:\s*#a44304;/s);
+});
+
+test("quick actions belong to the in-popup help view, not the sign-in form", async () => {
+  const popup = await readFile(new URL("../src/popup.tsx", import.meta.url), "utf8");
+  const [home, help] = popup.split("function PopupHelp(");
+  assert.ok(help);
+  assert.match(home, /if \(helpOpen\)[\s\S]*<PopupHelp copy=\{copy\} onBack=\{\(\) => setHelpOpen\(false\)\}/);
+  assert.match(home, /<footer[\s\S]*setHelpOpen\(true\)[\s\S]*copy\.helpFeedback/);
+  assert.doesNotMatch(home, /copy\.quickActions|openExternal\(HELP_URL\)/);
+  assert.match(help, /copy\.quickActions/);
+  assert.match(help, /onClick=\{onBack\}/);
+  assert.match(help, /openExternal\(HELP_URL\)[\s\S]*copy\.feedbackHint/);
+  for (const action of ["selectionAction", "existingHighlightAction", "learningSelectionAction", "recallAction"]) {
+    assert.ok(help.includes("copy." + action));
+  }
+});
+
+test("keeps sync status, retry and errors available outside the collapsed account panel", async () => {
+  const popup = await readFile(new URL("../src/popup.tsx", import.meta.url), "utf8");
+  assert.match(popup, /\[syncExpanded, setSyncExpanded\] = useState\(false\)/);
+  assert.match(popup, /aria-expanded=\{syncExpanded\}\s+aria-controls="sync-details"/);
+  const panel = popup.indexOf('<div id="sync-details" hidden={!syncExpanded}>');
+  assert.ok(panel > 0);
+  assert.match(popup.slice(0, panel), /formatSyncSummary\(syncStatus[\s\S]*aria-label=\{copy.syncNow\}/);
+  assert.match(popup.slice(panel), /copy\.signOut[\s\S]*copy\.signIn[\s\S]*<\/div>\s*\{authNotice \|\| syncStatus\?\.error/);
 });
 
 test("keeps cloud auth neutral until the stored session status is loaded", async () => {

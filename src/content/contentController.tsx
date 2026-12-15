@@ -9,6 +9,7 @@ import {
   HighlightTooltip,
   LearningToolbar,
   MiniSidebarLauncher,
+  RecallDeleteButton,
   SelectionToolbar,
   type EditorFocus,
 } from "./contentUi";
@@ -16,10 +17,13 @@ import { appendNote, formatAiExplanationNote } from "../ai/aiNote";
 import { createSelectorFromRange, LIUCAI_UI_SELECTOR, rangesFromSelectors } from "./domText";
 import { applyHighlight, removeHighlightFromDom, updateHighlightAttributes } from "./highlightDom";
 import { HoverRequestTracker } from "./hoverRequest";
+import { buildFocusOutlinePath, mergeMaskLineRects, recallDeleteAnchorRect } from "./recallDom";
+import { RecallSession, readMaskCount, supportsRecall } from "./recallSession";
 import { generateUuid } from "../shared/id";
 import {
   AI_AUTH_STATE_STORAGE_KEY,
   LOCAL_DATABASE_SCOPE_STORAGE_KEY,
+  RECALL_MODE_STORAGE_KEY,
   isAiStreamUpdate,
   isPageStatusRequest,
   isSetSiteDisabledRequest,
@@ -46,6 +50,7 @@ import {
   normalizePreferences,
   PREFERENCES_STORAGE_KEY,
 } from "../shared/preferences";
+import { normalizeRecallModeEnabled } from "../settings/recallPreferences";
 import { isHostnameDisabled, setHostnameDisabled } from "../settings/sitePreferences";
 import {
   getSelectionToolbarKind,
@@ -78,7 +83,7 @@ const INTERACTIVE_CONTENT_SELECTOR = [
   "[contenteditable='true']",
 ].join(",");
 
-const LIUCAI_POINTER_UI_SELECTOR = `${LIUCAI_UI_SELECTOR},.liucai-highlight-tooltip`;
+const LIUCAI_POINTER_UI_SELECTOR = `${LIUCAI_UI_SELECTOR},.liucai-highlight-tooltip,.liucai-recall-mask`;
 
 const LOCATION_CHECK_INTERVAL_MS = 750;
 const PAGE_SETTLE_DELAY_MS = 50;
@@ -92,12 +97,17 @@ export class ContentController {
   private observedHref = location.href;
   private currentSelectionRange: Range | null = null;
   private sidebarOpen = false;
+  private recall?: RecallSession;
+  private sidebarRecords: HighlightRecord[] = [];
+  private generation = 0;
   private pagePromise: Promise<PageRecord> | null = null;
   private pageActive = false;
   private defaultAnnotationColor: HighlightColor = "gold";
   private interfaceLocale: ResolvedLocale = resolveInterfaceLocale("auto");
   private contentCopy: ContentCopy = getContentCopy(this.interfaceLocale);
   private locationTimer: number | null = null;
+  private articleObserver?: MutationObserver;
+  private articleChanged = false;
   private selectionRequestId = 0;
   private aiRequestId = 0;
   private activeAiModelRequestId: string | null = null;
@@ -111,6 +121,7 @@ export class ContentController {
     chrome.runtime.onMessage.addListener(this.handleRuntimeMessage);
     chrome.storage.onChanged.addListener(this.handleStorageChange);
     window.addEventListener("beforeunload", this.cleanup);
+    window.addEventListener("pageshow", this.handlePageShow);
     window.addEventListener("hashchange", this.checkLocation);
     window.addEventListener("popstate", this.checkLocation);
     this.locationTimer = window.setInterval(this.checkLocation, LOCATION_CHECK_INTERVAL_MS);
@@ -123,12 +134,22 @@ export class ContentController {
     chrome.runtime.onMessage.removeListener(this.handleRuntimeMessage);
     chrome.storage.onChanged.removeListener(this.handleStorageChange);
     window.removeEventListener("beforeunload", this.cleanup);
+    window.removeEventListener("pageshow", this.handlePageShow);
     window.removeEventListener("hashchange", this.checkLocation);
     window.removeEventListener("popstate", this.checkLocation);
     if (this.locationTimer !== null) {
       window.clearInterval(this.locationTimer);
       this.locationTimer = null;
     }
+  };
+
+  private handlePageShow = (event: PageTransitionEvent): void => {
+    if (!event.persisted || !this.pageActive || this.disposed) {
+      return;
+    }
+    void this.transitions
+      .run(() => this.recall?.syncGlobalMode() ?? Promise.resolve())
+      .catch((error) => this.reportError("recall mode sync", error));
   };
 
   private async syncActivation(): Promise<void> {
@@ -167,17 +188,90 @@ export class ContentController {
     window.addEventListener("resize", this.handleViewportChange);
     window.addEventListener("blur", this.clearUiMouseDown);
     this.pageActive = true;
+    // A client-rendered article can arrive after document_idle or replace the restored spans.
+    // Coalesce changes on the existing location tick instead of scanning on every mutation.
+    this.articleObserver = new MutationObserver(() => { this.articleChanged = true; });
+    this.articleObserver.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
 
     try {
       await this.restoreHighlights();
-      await this.refreshSidebarData(true);
     } catch (error) {
       // Rendering can be retried by the next storage change or navigation; the page stays usable.
       this.reportError("initial highlight restore", error);
     }
+    this.startRecall();
+    await this.refreshSidebarData(true);
+  }
+
+  private startRecall(): void {
+    if (!this.pageActive || !supportsRecall() || this.recall) return;
+    this.recall = new RecallSession(
+      this.identity.canonicalUrl,
+      () => this.contentCopy.recall,
+      () => {},
+      (enabled) => {
+        if (enabled) this.closeAnswerUiForRecall();
+        else if (this.currentSelectionRange) this.mounts.hideToolbar();
+      },
+      {
+        onReveal: (id, pieces) => this.showRecallDelete(id, pieces),
+        onHide: (id) => this.mounts.hideRecallDelete(id),
+        onClear: () => this.mounts.hideRecallDelete(),
+      },
+    );
+    void this.recall.load();
+  }
+
+  private showRecallDelete(id: string, pieces: HTMLSpanElement[]): void {
+    const lines = mergeMaskLineRects(pieces);
+    const rect = recallDeleteAnchorRect(lines);
+    if (!rect) {
+      this.mounts.hideRecallDelete();
+      this.recall?.clearFocus(id);
+      return;
+    }
+    this.mounts.showRecallDelete(
+      id,
+      rect,
+      <>
+        <svg className="liucai-recall-outline" aria-hidden="true">
+          <path d={buildFocusOutlinePath(lines)} />
+        </svg>
+        <RecallDeleteButton
+          label={this.contentCopy.recall.delete}
+          onDelete={() => this.runAsync("delete recall mask", () => this.deleteRecallMask(id))}
+        />
+      </>,
+    );
+  }
+
+  private async deleteRecallMask(id: string): Promise<void> {
+    this.mounts.hideRecallDelete(id);
+    await this.recall?.deleteMask(id);
+  }
+
+  private closeAnswerUiForRecall(): void {
+    this.aiRequestId += 1;
+    this.cancelAiRequest();
+    this.hoverRequests.clear();
+    this.mounts.hideHighlightTooltip();
+    if (!this.editorDirty) this.mounts.hidePopover();
+    this.mounts.hideToolbar();
+  }
+
+  private resetRecall(): void {
+    this.generation++;
+    this.selectionRequestId++;
+    this.recall?.dispose();
+    this.recall = undefined;
+    this.sidebarRecords = [];
   }
 
   private deactivate(): void {
+    this.articleObserver?.disconnect();
+    this.articleObserver = undefined;
+    this.articleChanged = false;
+    this.resetRecall();
     document.removeEventListener("mousedown", this.handleMouseDown, true);
     document.removeEventListener("mouseup", this.handleMouseUp, true);
     document.removeEventListener("pointercancel", this.clearUiMouseDown, true);
@@ -205,6 +299,14 @@ export class ContentController {
   private checkLocation = (): void => {
     const nextHref = location.href;
     if (nextHref === this.observedHref) {
+      if (this.articleChanged && this.pageActive && document.body && !hasPageIdentityChanged(this.identity, nextHref)) {
+        this.articleChanged = false;
+        try {
+          this.restoreChangedArticle();
+        } catch (error) {
+          this.reportError("restore changed article", error);
+        }
+      }
       return;
     }
 
@@ -280,7 +382,21 @@ export class ContentController {
       if (Object.keys(changes).length === 1) return;
     }
 
+    if (changes[RECALL_MODE_STORAGE_KEY]) {
+      if (this.pageActive) {
+        const enabled = normalizeRecallModeEnabled(changes[RECALL_MODE_STORAGE_KEY].newValue);
+        void this.transitions
+          .run(() => this.recall?.syncGlobalMode(enabled) ?? Promise.resolve())
+          .catch((error) => this.reportError("recall mode sync", error));
+      }
+      if (Object.keys(changes).length === 1) return;
+    }
+
     if (changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]) {
+      this.hoverRequests.clear();
+      this.mounts.hideHighlightTooltip();
+      this.resetRecall();
+      this.mounts.hideSidebar();
       // A cached page or editor belongs to the previous database. Reusing either after an account
       // switch could create a highlight whose page exists only in another user's local store.
       this.pagePromise = null;
@@ -290,11 +406,9 @@ export class ContentController {
       this.mounts.hidePopover();
     }
 
-    const task = changes["liucai.sync.changedAt"]
+    const task = changes["liucai.sync.changedAt"] || changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]
       ? () => this.refreshSyncedPage()
-      : changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]
-        ? () => this.refreshSyncedPage()
-        : () => this.syncActivation();
+      : () => this.syncActivation();
     void this.transitions
       .run(task)
       .catch((error) => this.reportError("site setting sync", error));
@@ -304,17 +418,16 @@ export class ContentController {
     if (!this.pageActive || this.disposed) return;
     // The spans are rebuilt below, which would leave a visible tooltip anchored to a removed node.
     this.mounts.hideHighlightTooltip();
-    if (this.mounts.hasPopover()) {
-      await this.restoreHighlights();
-      await this.refreshSidebarData();
-      return;
+    const rebuild = !this.mounts.hasPopover();
+    if (rebuild) {
+      this.aiRequestId += 1;
+      this.mounts.hideToolbar();
     }
-    this.aiRequestId += 1;
-    this.mounts.hideToolbar();
-    for (const span of Array.from(document.querySelectorAll<HTMLElement>(".liucai-highlight"))) {
-      span.replaceWith(...Array.from(span.childNodes));
+    try {
+      await this.restoreHighlights(rebuild);
+    } finally {
+      this.startRecall();
     }
-    await this.restoreHighlights();
     await this.refreshSidebarData();
   }
 
@@ -340,8 +453,40 @@ export class ContentController {
     return this.pagePromise;
   }
 
-  private async restoreHighlights(): Promise<void> {
+  private redrawHighlights<T>(operation: () => T): T {
+    return this.recall ? this.recall.redraw(operation) : operation();
+  }
+
+  private restoreChangedArticle(): void {
+    this.mounts.restoreSidebarHosts();
+    if (!this.sidebarRecords.length) {
+      this.recall?.restoreMissing();
+      return;
+    }
+    const present = new Set(Array.from(document.querySelectorAll<HTMLElement>(".liucai-highlight"), span => span.dataset.id));
+    const missing = this.sidebarRecords.filter(record => !present.has(record.id));
+    // Avoid tearing down focused masks for unrelated page changes or stale anchors.
+    if (missing.length && rangesFromSelectors(missing.map(record => record.selector)).some(Boolean)) {
+      this.redrawHighlights(() => this.paintHighlights(missing, false));
+    } else {
+      this.recall?.restoreMissing();
+    }
+    this.articleObserver?.takeRecords();
+  }
+
+  private async restoreHighlights(rebuild = false): Promise<void> {
+    const generation = this.generation;
     const records = await getActiveHighlights(this.identity.canonicalUrl);
+    if (generation !== this.generation || hasPageIdentityChanged(this.identity, location.href)) return;
+    this.redrawHighlights(() => this.paintHighlights(records, rebuild));
+  }
+
+  private paintHighlights(records: HighlightRecord[], rebuild: boolean): void {
+    if (rebuild) {
+      for (const span of document.querySelectorAll<HTMLElement>(".liucai-highlight")) {
+        span.replaceWith(...span.childNodes);
+      }
+    }
     const ranges = rangesFromSelectors(records.map((record) => record.selector));
 
     records.forEach((record, index) => {
@@ -368,7 +513,7 @@ export class ContentController {
 
     const requestId = ++this.selectionRequestId;
     const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || !selection.toString().trim()) {
+    if (!selection || selection.rangeCount !== 1 || !selection.toString().trim()) {
       this.currentSelectionRange = null;
       this.mounts.hideToolbar();
       return;
@@ -377,8 +522,10 @@ export class ContentController {
     this.aiRequestId += 1;
     this.mounts.hidePopover();
 
+    this.ignorePageClickUntilMouseDown = true;
     this.currentSelectionRange = selection.getRangeAt(0).cloneRange();
     const range = this.currentSelectionRange;
+    const selectedText = range.toString();
     const kind = getSelectionToolbarKind(
       range,
       document.querySelectorAll<HTMLElement>(".liucai-highlight"),
@@ -390,6 +537,7 @@ export class ContentController {
       this.showSelectionToolbar(
         kind,
         signedIn,
+        selectedText,
         rect.left + rect.width / 2,
         Math.max(8, rect.top - 56),
       );
@@ -404,6 +552,14 @@ export class ContentController {
   };
 
   private handleMouseDown = (event: MouseEvent): void => {
+    if (!this.mounts.isTooltipHost(event.target)) {
+      this.hoverRequests.clear();
+      this.mounts.hideHighlightTooltip();
+    }
+    if (!this.mounts.isRecallDeleteHost(event.target) && !this.isMaskedTarget(event.target)) {
+      this.mounts.hideRecallDelete();
+      this.recall?.clearFocus();
+    }
     this.ignorePageClickUntilMouseDown = false;
     this.mouseDownStartedInUi = this.isLiucaiUiTarget(event.target);
   };
@@ -417,6 +573,12 @@ export class ContentController {
   }
 
   private handleHighlightPointerOver = (event: PointerEvent): void => {
+    if (event.buttons) return;
+    if (this.isMaskedTarget(event.target)) {
+      this.hoverRequests.clear();
+      this.mounts.hideHighlightTooltip();
+      return;
+    }
     const highlight = this.getTooltipHighlight(event.target);
     if (!highlight || this.isInsideHighlight(highlight, event.relatedTarget)) {
       return;
@@ -430,7 +592,7 @@ export class ContentController {
     const request = this.hoverRequests.begin(id);
     this.runAsync("load highlight tooltip", async () => {
       const record = await getHighlight(id);
-      if (!this.hoverRequests.isCurrent(request) || !record || record.deletedAt) {
+      if (!this.hoverRequests.isCurrent(request) || !highlight.isConnected || !record || record.deletedAt) {
         return;
       }
 
@@ -448,12 +610,9 @@ export class ContentController {
   };
 
   private handleHighlightPointerOut = (event: PointerEvent): void => {
-    const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
-    if (related?.closest(".liucai-highlight-tooltip")) return;
-
-    const tooltip = (event.target as Element | null)?.closest?.(".liucai-highlight-tooltip");
-    if (tooltip) {
-      if (!related?.closest(".liucai-highlight-tooltip")) this.mounts.hideHighlightTooltip();
+    if (this.mounts.isTooltipHost(event.relatedTarget)) return;
+    if (this.mounts.isTooltipHost(event.target)) {
+      this.mounts.hideHighlightTooltip();
       return;
     }
 
@@ -465,7 +624,7 @@ export class ContentController {
     if (id) {
       this.hoverRequests.clear(id);
     }
-    this.mounts.hideHighlightTooltip();
+    this.mounts.scheduleTooltipDismissal();
   };
 
   /**
@@ -474,10 +633,13 @@ export class ContentController {
    * unrelated content until the pointer happens to move.
    */
   private handleViewportChange = (event: Event): void => {
-    if (event.target instanceof Element && event.target.closest(".liucai-highlight-tooltip")) {
+    if (this.mounts.isTooltipHost(event.target) || this.mounts.isRecallDeleteHost(event.target)) {
       return;
     }
+    this.hoverRequests.clear();
     this.mounts.hideHighlightTooltip();
+    this.mounts.hideRecallDelete();
+    this.recall?.clearFocus();
   };
 
   /**
@@ -551,10 +713,14 @@ export class ContentController {
   private showSelectionToolbar(
     kind: SelectionToolbarKind,
     signedIn: boolean,
+    selectedText: string,
     centerX: number,
     top: number,
   ): void {
-    const visibleKind = getVisibleSelectionToolbarKind(kind, signedIn);
+    const onMask = this.recall?.enabled ? () => this.handleMaskSelection(selectedText) : undefined;
+    // A guest can still copy text inside a highlight when recall is off.
+    const visibleKind = getVisibleSelectionToolbarKind(kind, signedIn, !!this.recall);
+    const optionalWidth = (signedIn ? 32 : 0) + (onMask ? 32 : 0);
     if (!visibleKind) {
       this.mounts.hideToolbar();
       return;
@@ -564,9 +730,14 @@ export class ContentController {
       this.mounts.showToolbar(
         centerX,
         top,
-        36,
+        36 + optionalWidth,
         "liucai-toolbar--learning",
-        <LearningToolbar copy={this.contentCopy} onAi={this.handleAiSelection} />,
+        <LearningToolbar copy={this.contentCopy} onAi={signedIn ? this.handleAiSelection : undefined}
+          onMask={onMask} onCopy={() => {
+            const range = this.currentSelectionRange;
+            if (range) this.runAsync("copy selection", () => this.copyText(getRangeDisplayText(range)));
+            this.mounts.hideToolbar();
+          }} />,
       );
       return;
     }
@@ -574,9 +745,10 @@ export class ContentController {
     this.mounts.showToolbar(
       centerX,
       top,
-      signedIn ? 202 : 164,
+      169 + optionalWidth,
       "liucai-toolbar--selection",
       <SelectionToolbar
+        onMask={onMask}
         copy={this.contentCopy}
         onAi={signedIn ? this.handleAiSelection : undefined}
         onColor={(color) => this.runAsync(
@@ -599,6 +771,15 @@ export class ContentController {
         )}
       />,
     );
+  }
+
+  private handleMaskSelection(selectedText: string): void {
+    const range = this.currentSelectionRange;
+    if (!range || !this.recall?.enabled || this.editorDirty) return;
+    this.mounts.hideToolbar();
+    window.getSelection()?.removeAllRanges();
+    this.currentSelectionRange = null;
+    this.runAsync("create recall mask", () => this.recall!.create(range, selectedText));
   }
 
   private handleAiSelection = (): void => {
@@ -854,10 +1035,14 @@ export class ContentController {
    * on a site the user had just disabled from the popup.
    */
   private async refreshSidebarData(force = false): Promise<void> {
+    const generation = this.generation;
     const records = await getActiveHighlights(this.identity.canonicalUrl);
+    if (generation !== this.generation) return;
     if (this.disposed || (!force && !this.pageActive)) {
       return;
     }
+    this.sidebarRecords = records;
+    if (records.length) this.articleChanged = true;
     this.renderMiniSidebar(records.length);
     if (this.sidebarOpen) {
       this.renderSidebar(records);
@@ -969,7 +1154,11 @@ export class ContentController {
       updatedAt: now,
     };
 
-    const spans = applyHighlight(range, highlight);
+    const masked = this.recall?.enabled;
+    const spans = this.redrawHighlights(() => {
+      const current = masked ? rangesFromSelectors([selector])[0] : range;
+      return current ? applyHighlight(current, highlight) : [];
+    });
     if (spans.length === 0) {
       console.warn("[六彩] create highlight skipped: no DOM spans were created");
       this.currentSelectionRange = null;
@@ -979,7 +1168,7 @@ export class ContentController {
     try {
       await addHighlight(highlight);
     } catch (error) {
-      removeHighlightFromDom(highlight.id);
+      this.redrawHighlights(() => removeHighlightFromDom(highlight.id));
       throw error;
     }
 
@@ -1113,7 +1302,8 @@ export class ContentController {
       deletedAt: now,
       updatedAt: now,
     });
-    removeHighlightFromDom(id);
+    this.sidebarRecords = this.sidebarRecords.filter(record => record.id !== id);
+    this.redrawHighlights(() => removeHighlightFromDom(id));
     this.mounts.hideToolbar();
     this.mounts.hidePopover();
     await this.refreshSidebarData();
@@ -1161,9 +1351,10 @@ export class ContentController {
   };
 
   private async getPageStatus(): Promise<PageStatus> {
-    const [records, disabled] = await Promise.all([
+    const [records, disabled, maskCount] = await Promise.all([
       getActiveHighlights(this.identity.canonicalUrl),
       isHostnameDisabled(this.hostname),
+      readMaskCount(this.identity.canonicalUrl),
     ]);
 
     return {
@@ -1174,7 +1365,7 @@ export class ContentController {
       highlightCount: records.length,
       noteCount: records.filter((record) => record.note.trim().length > 0).length,
       tagCount: new Set(records.flatMap((record) => record.tags.map((tag) => tag.trim()).filter(Boolean))).size,
-      maskCount: 0,
+      maskCount,
       disabled,
     };
   }
@@ -1198,11 +1389,15 @@ export class ContentController {
     return null;
   }
 
+  private isMaskedTarget(target: EventTarget | null): boolean {
+    return target instanceof Element && Boolean(target.closest(".liucai-recall-mask"));
+  }
+
   private isInsideHighlight(
     highlight: HTMLElement,
     target: EventTarget | null,
   ): boolean {
-    if (!(target instanceof Node)) {
+    if (!(target instanceof Node) || this.isMaskedTarget(target)) {
       return false;
     }
     if (highlight.contains(target)) {

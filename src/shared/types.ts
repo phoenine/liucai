@@ -26,9 +26,8 @@ export interface RecallMask {
 }
 
 export type RecallMaskProgress =
-  | { state: "hidden"; wipeCount: 0 | 1 | 2 | 3 | 4 }
-  | { state: "revealed"; wipeCount: 5; via: "wipe" }
-  | { state: "revealed"; wipeCount: 0 | 1 | 2 | 3 | 4; via: "keyboard" };
+  | { state: "hidden" }
+  | { state: "revealed" };
 
 export type RecallMode =
   | { enabled: false }

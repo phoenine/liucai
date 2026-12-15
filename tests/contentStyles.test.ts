@@ -27,6 +27,15 @@ test("uses a light matching background for each sidebar highlight card", async (
   }
 });
 
+test("all three article colors have a background outside the sidebar shadow root", async () => {
+  const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
+  const manifest = JSON.parse(await readFile(new URL("../public/manifest.json", import.meta.url), "utf8"));
+  assert.ok(manifest.content_scripts.some(script => script.css.includes("content.css")));
+  for (const color of Object.keys(HIGHLIGHT_SOFT)) {
+    assert.match(css, new RegExp(String.raw`\.liucai-highlight\[data-color="${color}"\]\s*\{[^}]*background:\s*rgba\(`));
+  }
+});
+
 test("keeps wrapped article highlights as one marker instead of cloned chips", async () => {
   const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
   const rule = css.match(/\.liucai-highlight\s*\{[^}]*\}/s)?.[0];
@@ -250,4 +259,33 @@ test("keeps compact vertical rhythm between note, tags, and card actions", async
   assert.match(tagsRule, /margin:\s*8px 0 0;/);
   assert.match(actionsRule, /margin-top:\s*8px;/);
   assert.doesNotMatch(css, /\.liucai-sidebar-item__footer\s*\{/);
+});
+
+test("recall defaults to blur with optional block and fixed width styles", async () => {
+  const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
+  assert.match(css, /\.liucai-recall-mask:not\([^)]*\)\s*\{\s*filter: blur\(8px\)/);
+  assert.match(css, /\[data-liucai-recall-style="block"\][^}]+color: transparent/);
+  assert.match(css, /\[data-liucai-fixed\][^}]+width: 6em/);
+});
+
+test("recall reveals left to right and uses only opacity with reduced motion", async () => {
+  const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
+  assert.match(css, /liucai-unveil 250ms/);
+  assert.match(css, /@keyframes liucai-unveil\s*\{\s*from [^\n]+blur\(8px\)[^\n]+left \/ 0%[^\n]+\n\s*to [^\n]+blur\(0\)[^\n]+left \/ 100%/);
+  assert.match(css, /prefers-reduced-motion: reduce[^}]+liucai-recall-peek,[^}]+liucai-recall-revealed[^}]+liucai-recall-fade 70ms/);
+  assert.match(css, /@keyframes liucai-recall-fade\s*\{\s*from \{ opacity: 0; \}\s*to \{ opacity: 1; \}\s*\}/);
+});
+
+test("recall uses floating delete control and dashed focus outline instead of sidebar toggle", async () => {
+  const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /\.liucai-recall-control\b/);
+  assert.doesNotMatch(css, /\.liucai-recall-toggle\b/);
+  assert.match(css, /\.liucai-recall-mask\.liucai-recall-revealed\.liucai-recall-focused\s*\{[^}]*outline:\s*none/s);
+  const outline = css.match(/\.liucai-recall-outline\s*\{([^}]*)\}/)?.[1];
+  assert.ok(outline);
+  assert.match(outline, /pointer-events:\s*none/);
+  assert.match(outline, /stroke-width:\s*1\.5px/);
+  assert.match(outline, /stroke-dasharray:\s*3 2/);
+  assert.match(css, /\.liucai-recall-delete\s*\{[^}]*border-radius:\s*999px;/s);
+  assert.match(css, /\.liucai-recall-delete:hover\s*\{[^}]*color:\s*#dc2626;/s);
 });

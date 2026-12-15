@@ -3,7 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { clientRectNearPoint, placeTooltip } from "./highlightTooltip";
 import type { HighlightColor } from "../shared/types";
 
-type MountedRoot = { root: Root; node: HTMLElement } | null;
+import contentCss from "../../public/content.css?raw";
+
+type MountedRoot = { root: Root; node: HTMLElement; host: HTMLElement } | null;
+let styles: CSSStyleSheet | undefined;
 
 /**
  * Viewport size excluding classic scrollbars.
@@ -25,6 +28,8 @@ export class ContentMounts {
   private sidebar: MountedRoot = null;
   private miniSidebar: MountedRoot = null;
   private highlightTooltip: MountedRoot = null;
+  private recallDelete: { mounted: Exclude<MountedRoot, null>; maskId: string } | null = null;
+  private tooltipDismissal?: number;
 
   showToolbar(centerX: number, top: number, width: number, stateClass: string, children: ReactNode): void {
     this.hideToolbar();
@@ -32,7 +37,6 @@ export class ContentMounts {
     node.className = `liucai-toolbar ${stateClass}`;
     node.style.left = `${Math.min(Math.max(8, centerX - width / 2), viewportWidth() - width - 8)}px`;
     node.style.top = `${Math.min(Math.max(8, top), viewportHeight() - 58)}px`;
-    document.body.append(node);
     this.toolbar = this.renderInto(node, children);
   }
 
@@ -48,7 +52,6 @@ export class ContentMounts {
     node.style.left = `${Math.min(Math.max(8, left), Math.max(8, viewportWidth() - 336))}px`;
     node.style.top = `${Math.min(Math.max(8, top), Math.max(8, viewportHeight() - 328))}px`;
     node.style.visibility = "hidden";
-    document.body.append(node);
     this.popover = this.renderInto(node, children);
     return node;
   }
@@ -71,6 +74,12 @@ export class ContentMounts {
     });
   }
 
+  restoreSidebarHosts(): void {
+    for (const mounted of [this.miniSidebar, this.sidebar]) {
+      if (mounted && !mounted.host.isConnected) document.body.append(mounted.host);
+    }
+  }
+
   renderMiniSidebar(children: ReactNode): void {
     if (this.miniSidebar) {
       this.miniSidebar.root.render(children);
@@ -78,7 +87,6 @@ export class ContentMounts {
     }
     const node = document.createElement("div");
     node.className = "liucai-mini-sidebar-root";
-    document.body.append(node);
     this.miniSidebar = this.renderInto(node, children);
   }
 
@@ -89,7 +97,6 @@ export class ContentMounts {
     }
     const node = document.createElement("div");
     node.className = "liucai-sidebar-root";
-    document.body.append(node);
     this.sidebar = this.renderInto(node, children);
   }
 
@@ -101,10 +108,10 @@ export class ContentMounts {
   ): void {
     this.hideHighlightTooltip();
     const node = document.createElement("div");
-    node.className = "liucai-highlight-tooltip";
+    node.className = "liucai-highlight-tooltip liucai-transient-ui";
+    node.onpointerenter = () => window.clearTimeout(this.tooltipDismissal);
     node.dataset.color = color;
     node.style.visibility = "hidden";
-    document.body.append(node);
     const mounted = this.renderInto(node, children);
     this.highlightTooltip = mounted;
 
@@ -147,8 +154,41 @@ export class ContentMounts {
     this.miniSidebar = this.unmount(this.miniSidebar);
   }
 
+  isTooltipHost(target: EventTarget | null): boolean {
+    return target === this.highlightTooltip?.host;
+  }
+
+  scheduleTooltipDismissal(): void {
+    if (!this.highlightTooltip) return;
+    // Give the pointer time to cross the gap between the text and the floating note.
+    window.clearTimeout(this.tooltipDismissal);
+    this.tooltipDismissal = window.setTimeout(() => this.hideHighlightTooltip(), 180);
+  }
+
   hideHighlightTooltip(): void {
+    window.clearTimeout(this.tooltipDismissal);
     this.highlightTooltip = this.unmount(this.highlightTooltip);
+  }
+
+  showRecallDelete(maskId: string, anchorRect: Pick<DOMRect, "right" | "top">, children: ReactNode): void {
+    this.hideRecallDelete();
+    const size = 20;
+    const margin = 6;
+    const node = document.createElement("div");
+    node.className = "liucai-recall-delete-root";
+    node.style.left = `${Math.min(Math.max(margin, anchorRect.right - 7), Math.max(margin, viewportWidth() - size - margin))}px`;
+    node.style.top = `${Math.min(Math.max(margin, anchorRect.top - 13), Math.max(margin, viewportHeight() - size - margin))}px`;
+    this.recallDelete = { mounted: this.renderInto(node, children), maskId };
+  }
+
+  hideRecallDelete(maskId?: string): void {
+    if (!this.recallDelete || (maskId && this.recallDelete.maskId !== maskId)) return;
+    this.unmount(this.recallDelete.mounted);
+    this.recallDelete = null;
+  }
+
+  isRecallDeleteHost(target: EventTarget | null): boolean {
+    return target === this.recallDelete?.mounted.host;
   }
 
   hideAll(): void {
@@ -157,17 +197,30 @@ export class ContentMounts {
     this.hideSidebar();
     this.hideMiniSidebar();
     this.hideHighlightTooltip();
+    this.hideRecallDelete();
   }
 
   private renderInto(node: HTMLElement, children: ReactNode): Exclude<MountedRoot, null> {
+    // Only the empty host is shared with the page. Keep React and its event delegation inside.
+    const host = document.createElement("div");
+    host.className = "liucai-transient-ui";
+    host.style.setProperty("display", "contents", "important");
+    const shadow = host.attachShadow({ mode: "closed" });
+    if (!styles) {
+      styles = new CSSStyleSheet();
+      styles.replaceSync(contentCss);
+    }
+    shadow.adoptedStyleSheets = [styles];
+    shadow.append(node);
+    document.body.append(host);
     const root = createRoot(node);
     root.render(children);
-    return { root, node };
+    return { root, node, host };
   }
 
   private unmount(mounted: MountedRoot): null {
     mounted?.root.unmount();
-    mounted?.node.remove();
+    mounted?.host.remove();
     return null;
   }
 }

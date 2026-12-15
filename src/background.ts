@@ -4,6 +4,7 @@ import {
   getHighlight,
   getHighlightLibrary,
   putHighlight,
+  recallStorage,
   upsertPage,
 } from "./storage/db";
 import {
@@ -12,6 +13,9 @@ import {
   isAiExplainRequest,
   isAiTestConnectionRequest,
   isStorageRequest,
+  hasRecallMaskType,
+  isRecallMaskRequest,
+  type RecallMaskRequest,
   isSyncRequest,
   type StorageRequest,
   type StorageResponse,
@@ -29,6 +33,7 @@ import {
   type AiExplanationDependencies,
 } from "./ai/aiExplanation";
 import { AiRequestRegistry } from "./ai/aiRequestRegistry";
+import { matchesRecallPage } from "./content/url";
 import { getActiveLlmConnection, loadLlmSettings } from "./settings/llmSettings";
 import { getSyncStatus, initializeSync, retrySync, signIn, signOut, signUp, triggerSync } from "./sync/sync";
 
@@ -48,6 +53,10 @@ if (navigator.storage?.persist) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id === chrome.runtime.id && hasRecallMaskType(message) && !isRecallMaskRequest(message)) {
+    sendResponse({ ok: false, error: "INVALID_MASK" });
+    return;
+  }
   if (
     sender.id !== chrome.runtime.id
     || (
@@ -75,6 +84,25 @@ async function handleRequest(
   request: StorageRequest | SyncRequest | AiExplainRequest | AiExampleRequest | AiTestConnectionRequest | AiCancelRequest,
   sender: chrome.runtime.MessageSender,
 ): Promise<unknown> {
+  if (isRecallMaskRequest(request)) {
+    if (!matchesRecallPage(sender, request.page.canonicalUrl)) {
+      throw new Error("PAGE_MISMATCH");
+    }
+    try {
+      await localDatabaseReady;
+      switch (request.type) {
+        case "LIUCAI_STORAGE_GET_RECALL_MASKS": return await recallStorage.getRecallMasks(request.page);
+        case "LIUCAI_STORAGE_ADD_RECALL_MASK":
+          return await recallStorage.addRecallMask(request.page, request.selector, request.expectedIds);
+        case "LIUCAI_STORAGE_DELETE_RECALL_MASK": return await recallStorage.deleteRecallMask(request.page, request.id);
+      }
+    } catch (error) {
+      if (error instanceof Error && ["INVALID_MASK", "SCOPE_CHANGED", "PAGE_MISMATCH", "STALE_MASKS"].includes(error.message)) {
+        throw error;
+      }
+      throw new Error("STORAGE_ERROR");
+    }
+  }
   await localDatabaseReady;
   if (isAiCancelRequest(request)) {
     const contextKey = aiContextKey(sender);
@@ -174,7 +202,7 @@ async function handleSyncRequest(request: SyncRequest): Promise<SyncStatus> {
   }
 }
 
-function isMutationRequest(request: StorageRequest): boolean {
-  return request.type !== "LIUCAI_STORAGE_GET_ACTIVE_HIGHLIGHTS"
-    && request.type !== "LIUCAI_STORAGE_GET_HIGHLIGHT";
+function isMutationRequest(request: Exclude<StorageRequest, RecallMaskRequest>): boolean {
+  return request.type === "LIUCAI_STORAGE_UPSERT_PAGE"
+    || request.type === "LIUCAI_STORAGE_ADD_HIGHLIGHT" || request.type === "LIUCAI_STORAGE_PUT_HIGHLIGHT";
 }
