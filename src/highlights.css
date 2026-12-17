@@ -1539,8 +1539,11 @@ button.lc-section__title:hover {
   font-size: 13px;
   font-weight: 600;
   left: 50%;
+  max-width: calc(100vw - 32px);
   padding: 9px 16px;
+  pointer-events: none;
   position: fixed;
+  text-align: center;
   transform: translateX(-50%);
   z-index: 30;
 }

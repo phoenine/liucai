@@ -5,6 +5,7 @@ import {
   DesktopTowerIcon,
   InfoIcon,
   PaletteIcon,
+  SwatchesIcon,
   TranslateIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -27,6 +28,7 @@ import {
   savePreferences,
   type InterfaceLanguage,
   type LiucaiPreferencesV1,
+  type PopupTheme,
 } from "./shared/preferences";
 import { HIGHLIGHT_ACCENT } from "./content/highlightTooltip";
 import type { HighlightColor } from "./shared/types";
@@ -34,6 +36,7 @@ import "./options.css";
 
 const COLOR_OPTIONS: HighlightColor[] = ["gold", "mint", "coral"];
 const LANGUAGE_OPTIONS: InterfaceLanguage[] = ["auto", "zh-CN", "en"];
+const POPUP_THEME_OPTIONS: PopupTheme[] = ["paper", "daylight"];
 const LLM_PROVIDERS: LlmProvider[] = ["lm-studio", "openai"];
 
 type LoadState = "loading" | "ready" | "failed";
@@ -75,7 +78,6 @@ function OptionsApp() {
     setPreferences(next);
     setSaveTarget("preferences");
     setSaveState("saving");
-    setSaveTarget("llm");
     try {
       setPreferences(await savePreferences(next));
       setSaveState("saved");
@@ -92,7 +94,15 @@ function OptionsApp() {
     if (interfaceLanguage === preferences.general.interfaceLanguage) return;
     void persistPreferences({
       ...preferences,
-      general: { interfaceLanguage },
+      general: { ...preferences.general, interfaceLanguage },
+    });
+  }
+
+  function selectPopupTheme(popupTheme: PopupTheme): void {
+    if (popupTheme === preferences.general.popupTheme) return;
+    void persistPreferences({
+      ...preferences,
+      general: { ...preferences.general, popupTheme },
     });
   }
 
@@ -111,6 +121,7 @@ function OptionsApp() {
       window.clearTimeout(saveStatusTimer.current);
       saveStatusTimer.current = null;
     }
+    setSaveTarget("llm");
     setSaveState("saving");
     try {
       setLlmSettings(await saveLlmSettings(llmSettings));
@@ -153,6 +164,7 @@ function OptionsApp() {
   }
 
   const selectedLanguage = preferences.general.interfaceLanguage;
+  const selectedPopupTheme = preferences.general.popupTheme;
   const selectedColor = preferences.highlights.defaultAnnotationColor;
   const llmComplete = isLlmSettingsComplete(llmSettings);
   const llmBusy = loadState === "loading" || saveState === "saving" || testState === "testing";
@@ -229,6 +241,46 @@ function OptionsApp() {
                     value={language}
                   />
                   <span className="lc-options__language-copy">
+                    <strong>{option.label}</strong>
+                    <small>{option.description}</small>
+                  </span>
+                  <CheckCircleIcon aria-hidden="true" className="lc-options__color-check" size={21} weight="fill" />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      </section>
+
+      <section aria-labelledby="popup-theme-settings-title" className="lc-options__section">
+        <div className="lc-options__section-heading">
+          <span aria-hidden="true" className="lc-options__section-icon"><SwatchesIcon size={20} weight="duotone" /></span>
+          <div>
+            <h2 id="popup-theme-settings-title">{copy.popupSection}</h2>
+            <p>{copy.popupSectionDescription}</p>
+          </div>
+        </div>
+
+        <fieldset className="lc-options__color-fieldset" disabled={loadState === "loading" || saveState === "saving"}>
+          <legend>{copy.popupTheme}</legend>
+          <p className="lc-options__field-help">{copy.popupThemeHelp}</p>
+          <div className="lc-options__theme-grid">
+            {POPUP_THEME_OPTIONS.map((theme) => {
+              const option = copy.popupThemes[theme];
+              return (
+                <label className="lc-options__theme-option" data-selected={selectedPopupTheme === theme} key={theme}>
+                  <input
+                    checked={selectedPopupTheme === theme}
+                    name="popup-theme"
+                    onChange={() => selectPopupTheme(theme)}
+                    type="radio"
+                    value={theme}
+                  />
+                  <span aria-hidden="true" className="lc-options__theme-swatch" data-theme={theme}>
+                    <span className="lc-options__theme-swatch-card" />
+                    <span className="lc-options__theme-swatch-ink" />
+                  </span>
+                  <span className="lc-options__color-copy">
                     <strong>{option.label}</strong>
                     <small>{option.description}</small>
                   </span>

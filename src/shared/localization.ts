@@ -1,4 +1,4 @@
-import type { InterfaceLanguage } from "./preferences";
+import type { InterfaceLanguage, PopupTheme } from "./preferences";
 
 export type ResolvedLocale = "zh-CN" | "en";
 
@@ -16,6 +16,11 @@ export interface OptionsCopy {
   interfaceLanguage: string;
   languageHelp: string;
   languages: Record<InterfaceLanguage, { label: string; description: string }>;
+  popupSection: string;
+  popupSectionDescription: string;
+  popupTheme: string;
+  popupThemeHelp: string;
+  popupThemes: Record<PopupTheme, { label: string; description: string }>;
   highlights: string;
   highlightsDescription: string;
   defaultColor: string;
@@ -58,6 +63,7 @@ export interface PopupCopy {
   today: string;
   settings: string;
   viewAllHighlights: string;
+  openLibrary: string;
   currentPage: string;
   cloudSync: string;
   checkingSync: string;
@@ -83,6 +89,10 @@ export interface PopupCopy {
   updating: string;
   restoreSite: string;
   disableSite: string;
+  siteEnabledTitle: string;
+  siteDisabledTitle: string;
+  clickToDisable: string;
+  clickToEnable: string;
   recallMode: string;
   recallModeDescription: string;
   recallModeUpdateFailed: string;
@@ -92,6 +102,10 @@ export interface PopupCopy {
   syncedAt: (date: string) => string;
   awaitingFirstSync: string;
   syncUnavailable: string;
+  syncErrorFriendly: string;
+  errorDetails: string;
+  hideDetails: string;
+  signInPrompt: string;
   readingPage: string;
   siteDisabled: string;
   statHighlights: string;
@@ -272,6 +286,14 @@ const OPTIONS_COPY: Record<ResolvedLocale, OptionsCopy> = {
       "zh-CN": { label: "简体中文", description: "使用简体中文界面" },
       en: { label: "English", description: "Use the interface in English" },
     },
+    popupSection: "弹窗外观",
+    popupSectionDescription: "选择扩展弹窗的视觉质感与底色风格。",
+    popupTheme: "质感风格",
+    popupThemeHelp: "选择后立即生效，保存在当前浏览器。",
+    popupThemes: {
+      paper: { label: "暖纸深墨", description: "温润纸张底色配深墨主色，柔和护眼" },
+      daylight: { label: "清朗冷白", description: "通透浅灰蓝底色，利落清爽的工具感" },
+    },
     highlights: "划线",
     highlightsDescription: "设置创建批注或标签时使用的默认高亮颜色。",
     defaultColor: "默认高亮颜色",
@@ -324,6 +346,14 @@ const OPTIONS_COPY: Record<ResolvedLocale, OptionsCopy> = {
       "zh-CN": { label: "简体中文", description: "Use the interface in Simplified Chinese" },
       en: { label: "English", description: "Use the interface in English" },
     },
+    popupSection: "Popup appearance",
+    popupSectionDescription: "Choose the surface palette used by the extension popup.",
+    popupTheme: "Surface style",
+    popupThemeHelp: "Changes apply immediately and are saved in this browser.",
+    popupThemes: {
+      paper: { label: "Warm Paper & Ink", description: "Warm paper backdrop with deep ink accents" },
+      daylight: { label: "Crisp Daylight", description: "Cool light slate backdrop with clean native contrast" },
+    },
     highlights: "Highlights",
     highlightsDescription: "Set the default highlight color used when adding a note or tag.",
     defaultColor: "Default highlight color",
@@ -363,13 +393,14 @@ const OPTIONS_COPY: Record<ResolvedLocale, OptionsCopy> = {
 const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
   "zh-CN": {
     emptyPage: "本页还没有标记",
-    emptyHint: "选中文字，添加高亮、批注或遮罩",
-    restoreHint: "恢复本站划线后，即可添加标记",
+    emptyHint: "选中文字，添加高亮、批注或暗记",
+    restoreHint: "开启下方本站开关后，即可添加标记",
     recallOffDescription: "所有网站 · 显示原文",
     localOnly: "仅保存在本机",
     today: "今天",
     settings: "设置",
     viewAllHighlights: "查看全部划线",
+    openLibrary: "打开知识库",
     currentPage: "当前页面",
     cloudSync: "云同步",
     checkingSync: "正在检查登录状态……",
@@ -390,7 +421,7 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     learningSelectionAction: { title: "在高亮内再次选词", description: "复制选词。登录并配置模型后，可用 AI 解释。" },
     recallAction: {
       title: "遮住想记住的内容",
-      description: "开启回忆模式后，选中文字，点击虚线方框。悬停预览，点击切换显隐。",
+      description: "开启回忆模式后，选中文字，点击闭眼图标。悬停预览，点击切换显隐。",
     },
     back: "返回",
     feedback: "反馈问题",
@@ -398,8 +429,12 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     updating: "正在更新……",
     restoreSite: "在此网站恢复划线",
     disableSite: "在此网站禁用划线",
+    siteEnabledTitle: "在本站启用划线",
+    siteDisabledTitle: "本站划线已禁用",
+    clickToDisable: "点击禁用",
+    clickToEnable: "点击启用",
     recallMode: "回忆模式",
-    recallModeDescription: "所有网站 · 遮住已标记的内容",
+    recallModeDescription: "所有网站 · 遮住暗记内容",
     recallModeUpdateFailed: "回忆模式更新失败。",
     syncing: (count) => `同步中 · ${count} 条待上传`,
     syncFailed: (count) => `同步失败 · ${count} 条待上传`,
@@ -407,12 +442,16 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     syncedAt: (date) => `已同步 · ${date}`,
     awaitingFirstSync: "已登录，等待首次同步",
     syncUnavailable: "同步服务暂不可用。",
+    syncErrorFriendly: "无法连接同步服务器（已本地保留数据）",
+    errorDetails: "详情",
+    hideDetails: "收起",
+    signInPrompt: "仅保存在本机 · 点击登录云端同步",
     readingPage: "正在读取当前页状态……",
     siteDisabled: "划线已禁用",
     statHighlights: "高亮",
     statNotes: "批注",
     statTags: "标签",
-    statMasks: "遮罩",
+    statMasks: "暗记",
     helpFeedback: "帮助与反馈",
     about: "关于六彩",
     tabNotFound: "未找到当前标签页。",
@@ -423,12 +462,13 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
   en: {
     emptyPage: "No marks on this page",
     emptyHint: "Select text to highlight, annotate or mask it.",
-    restoreHint: "Enable highlights on this site to add marks.",
+    restoreHint: "Turn on the site switch below to add marks.",
     recallOffDescription: "All sites · Show original text",
     localOnly: "Saved locally",
     today: "Today",
     settings: "Settings",
     viewAllHighlights: "View all highlights",
+    openLibrary: "Open library",
     currentPage: "Current page",
     cloudSync: "Cloud sync",
     checkingSync: "Checking sign-in status…",
@@ -455,7 +495,7 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     },
     recallAction: {
       title: "Hide text for recall",
-      description: "Turn on recall mode, select text and click the dashed box. Hover to preview or click to reveal and hide.",
+      description: "Turn on recall mode, select text and click the closed-eye icon. Hover to preview or click to reveal and hide.",
     },
     back: "Back",
     feedback: "Report an issue",
@@ -463,6 +503,10 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     updating: "Updating…",
     restoreSite: "Enable highlights on this site",
     disableSite: "Disable highlights on this site",
+    siteEnabledTitle: "Enable on this site",
+    siteDisabledTitle: "Disabled on this site",
+    clickToDisable: "Click to disable",
+    clickToEnable: "Click to enable",
     recallMode: "Recall mode",
     recallModeDescription: "All sites · Hide masked text",
     recallModeUpdateFailed: "Could not update recall mode.",
@@ -472,6 +516,10 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     syncedAt: (date) => `Synced · ${date}`,
     awaitingFirstSync: "Signed in, waiting for the first sync",
     syncUnavailable: "Sync is temporarily unavailable.",
+    syncErrorFriendly: "Can't reach sync server (saved locally)",
+    errorDetails: "Details",
+    hideDetails: "Hide",
+    signInPrompt: "Saved locally · Sign in to sync",
     readingPage: "Reading the current page…",
     siteDisabled: "Highlights off",
     statHighlights: "Highlights",
@@ -667,12 +715,12 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
     colors: { gold: "暖黄", mint: "薄荷", coral: "珊瑚" },
     aiUnderstanding: "AI 理解",
     recall: {
-      mask: "回忆遮罩", mode: "回忆模式", delete: "删除遮罩",
+      mask: "设为暗记", mode: "回忆模式", delete: "删除暗记",
       hint: "悬停预览，点击切换显隐", missing: "未定位",
-      added: "已加入回忆遮罩",
-      duplicate: "此处已有回忆遮罩", overlap: "与已有遮罩重叠，请重新选择",
-      invalid: "请重新选择连续的正文纯文本", failed: "回忆遮罩操作失败，请重试",
-      retry: "重新读取遮罩", copy: "复制选中文字",
+      added: "已设为暗记",
+      duplicate: "此处已有暗记", overlap: "与已有暗记重叠，请重新选择",
+      invalid: "请重新选择连续的正文纯文本", failed: "暗记操作失败，请重试",
+      retry: "重新读取暗记", copy: "复制选中文字",
     },
     note: "批注",
     tags: "标签",

@@ -27,3 +27,14 @@ test("updates an existing popover root for streaming content", async () => {
   assert.match(method, /this\.popover\.root\.render\(children\)/);
   assert.doesNotMatch(method, /hidePopover|unmount/);
 });
+
+test("stops composed keyboard and IME events at the shadow boundary so host-page shortcuts never trigger", async () => {
+  const source = await readFile(new URL("../src/content/contentMount.tsx", import.meta.url), "utf8");
+  const renderInto = source.match(/private renderInto\([\s\S]*?\n  \}/)?.[0];
+
+  assert.ok(renderInto);
+  for (const eventType of ["keydown", "keyup", "keypress", "compositionstart", "compositionupdate", "compositionend"]) {
+    assert.ok(renderInto.includes(`"${eventType}"`));
+  }
+  assert.match(renderInto, /shadow\.addEventListener\(eventType,\s*\(event\)\s*=>\s*event\.stopPropagation\(\)\)/);
+});

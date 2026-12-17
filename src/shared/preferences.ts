@@ -2,11 +2,13 @@ import type { HighlightColor } from "./types";
 
 export const PREFERENCES_STORAGE_KEY = "liucai.preferences.v1";
 export type InterfaceLanguage = "auto" | "zh-CN" | "en";
+export type PopupTheme = "paper" | "daylight";
 
 export interface LiucaiPreferencesV1 {
   version: 1;
   general: {
     interfaceLanguage: InterfaceLanguage;
+    popupTheme: PopupTheme;
   };
   highlights: {
     defaultAnnotationColor: HighlightColor;
@@ -22,6 +24,7 @@ export const DEFAULT_PREFERENCES: LiucaiPreferencesV1 = {
   version: 1,
   general: {
     interfaceLanguage: "auto",
+    popupTheme: "paper",
   },
   highlights: {
     defaultAnnotationColor: "gold",
@@ -35,13 +38,16 @@ export function normalizePreferences(value: unknown): LiucaiPreferencesV1 {
   const interfaceLanguage = isInterfaceLanguage(general.interfaceLanguage)
     ? general.interfaceLanguage
     : DEFAULT_PREFERENCES.general.interfaceLanguage;
+  const popupTheme = isPopupTheme(general.popupTheme)
+    ? general.popupTheme
+    : DEFAULT_PREFERENCES.general.popupTheme;
   const defaultAnnotationColor = isHighlightColor(highlights.defaultAnnotationColor)
     ? highlights.defaultAnnotationColor
     : DEFAULT_PREFERENCES.highlights.defaultAnnotationColor;
 
   return {
     version: 1,
-    general: { interfaceLanguage },
+    general: { interfaceLanguage, popupTheme },
     highlights: { defaultAnnotationColor },
   };
 }
@@ -91,6 +97,10 @@ function isHighlightColor(value: unknown): value is HighlightColor {
 
 function isInterfaceLanguage(value: unknown): value is InterfaceLanguage {
   return value === "auto" || value === "zh-CN" || value === "en";
+}
+
+function isPopupTheme(value: unknown): value is PopupTheme {
+  return value === "paper" || value === "daylight";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

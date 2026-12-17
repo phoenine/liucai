@@ -43,17 +43,18 @@ Configure the endpoint, model ID, and credentials in Settings, where you can tes
 
 ## Settings
 
-The popup shows the site, page title, and counts of highlights, notes, distinct tags, and masks. If all four counts are zero, it shows a selection tip. An unknown mask count appears as “—”. Recall mode applies across sites. The disable or enable button at the bottom affects only the current site.
+The popup header shows “六彩 Liucai” and the extension version. Below it, the popup displays the site, page title, and counts of highlights, notes, distinct tags, and masks. If all four counts are zero, it shows a selection tip. An unknown mask count appears as “—”. Recall mode applies across sites. The site switch bar near the bottom affects only the current site.
 
 Open **Help & feedback** in the popup footer to see how to select text, edit highlights, select words inside highlights, and use recall masks. No sign-in is required. Use the back button to return to the popup. Only **Report an issue** opens the GitHub feedback form.
 
 Open Settings from the button in the popup header to manage preferences across pages:
 
 - interface language: follow the browser, Simplified Chinese, or English
+- popup appearance: Warm Paper & Ink (default) or Crisp Daylight
 - the default highlight color used when creating a note or tag
 - LM Studio and OpenAI-compatible model connections
 
-The language preference applies to the popup, Settings, page toolbars, note editor, and highlights sidebar.
+The language preference applies to the popup, Settings, page toolbars, note editor, and highlights sidebar, and popup appearance changes apply immediately.
 
 ## Local-first storage and sync
 
@@ -67,7 +68,7 @@ After sign-in, synchronization runs automatically:
 - after creating, editing, or deleting a highlight, or creating or deleting a mask
 - every five minutes as a fallback check
 
-Expand **Cloud sync** in the popup to sign in, check the account, or sign out. When signed in, use the refresh icon to sync now. Errors remain visible when the account details are collapsed. A new computer signed in to the same account downloads the cloud data and restores it locally. Local changes that have not reached Supabase cannot be recovered if the local database is deleted.
+Expand **Cloud sync** in the popup to sign in, check the account, view sync error details, or sign out. When signed in, use the refresh icon to sync now. Sync failure summaries remain visible when the account details are collapsed. A new computer signed in to the same account downloads the cloud data and restores it locally. Local changes that have not reached Supabase cannot be recovered if the local database is deleted.
 
 Highlights, notes, pending mutations, and sync cursors for guests and each Supabase account are stored in separate IndexedDB databases. Signing out or switching accounts changes the active local database, so content data is never shared across accounts. A legacy database already bound to an account is copied automatically into that account's new database, while the original is retained as a recoverable backup. Interface preferences, per-site switches, and model connection settings remain browser-level settings.
 

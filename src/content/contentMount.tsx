@@ -212,6 +212,20 @@ export class ContentMounts {
     }
     shadow.adoptedStyleSheets = [styles];
     shadow.append(node);
+    // Stop composed keyboard/IME events at the shadow boundary so host-page global shortcuts
+    // (such as GitHub's `/` or `s`) do not fire on the retargeted DIV host while typing here.
+    if (typeof shadow.addEventListener === "function") {
+      for (const eventType of [
+        "keydown",
+        "keyup",
+        "keypress",
+        "compositionstart",
+        "compositionupdate",
+        "compositionend",
+      ]) {
+        shadow.addEventListener(eventType, (event) => event.stopPropagation());
+      }
+    }
     document.body.append(host);
     const root = createRoot(node);
     root.render(children);

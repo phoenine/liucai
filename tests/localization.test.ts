@@ -18,6 +18,10 @@ test("resolves explicit and browser-following interface languages", () => {
 test("provides matching settings and popup copy for both locales", () => {
   assert.equal(getOptionsCopy("zh-CN").settings, "设置");
   assert.equal(getOptionsCopy("en").settings, "Settings");
+  assert.equal(getOptionsCopy("zh-CN").popupThemes.paper.label, "暖纸深墨");
+  assert.equal(getOptionsCopy("zh-CN").popupThemes.daylight.label, "清朗冷白");
+  assert.equal(getOptionsCopy("en").popupThemes.paper.label, "Warm Paper & Ink");
+  assert.equal(getOptionsCopy("en").popupThemes.daylight.label, "Crisp Daylight");
   assert.equal(getPopupCopy("zh-CN").currentPage, "当前页面");
   assert.equal(getPopupCopy("en").currentPage, "Current page");
   assert.equal(getHighlightsCopy("zh-CN").guestScope, "游客本地数据");

@@ -37,11 +37,17 @@ test("accepts known interface languages and repairs invalid values", () => {
   assert.equal(normalizePreferences({ general: { interfaceLanguage: "fr" } }).general.interfaceLanguage, "auto");
 });
 
+test("accepts known popup themes and repairs invalid values", () => {
+  assert.equal(normalizePreferences({ general: { popupTheme: "paper" } }).general.popupTheme, "paper");
+  assert.equal(normalizePreferences({ general: { popupTheme: "daylight" } }).general.popupTheme, "daylight");
+  assert.equal(normalizePreferences({ general: { popupTheme: "midnight" } }).general.popupTheme, "paper");
+});
+
 test("round-trips normalized preferences through the storage contract", async () => {
   const storage = new MemoryPreferenceStorage();
   const saved = await savePreferences({
     version: 1,
-    general: { interfaceLanguage: "en" },
+    general: { interfaceLanguage: "en", popupTheme: "daylight" },
     highlights: { defaultAnnotationColor: "coral" },
   }, storage);
 
