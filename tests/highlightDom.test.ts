@@ -113,6 +113,18 @@ test("keeps tooltip visible when the pointer moves between spans of the same hig
   assert.match(source, /other\.dataset\.id === id/);
 });
 
+test("marks both first and last non-blank spans and syncs hover across all spans of a highlight", async () => {
+  const [domSource, controllerSource] = await Promise.all([
+    readFile(new URL("../src/content/highlightDom.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/content/contentController.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(domSource, /spans.*classList\.add\("liucai-highlight--first"\)/s);
+  assert.match(controllerSource, /setHoveredHighlight\(/);
+  assert.match(controllerSource, /liucai-highlight--hovered/);
+  assert.match(controllerSource, /this\.getHighlightSpans\(id\)/);
+});
+
 test("wraps a highlight range once per block without extracting content before insert", async () => {
   const source = await readFile(
     new URL("../src/content/highlightDom.ts", import.meta.url),

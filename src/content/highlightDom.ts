@@ -12,6 +12,13 @@ export function applyHighlight(range: Range, highlight: HighlightRecord): HTMLEl
     spans.unshift(...wrapped);
   }
 
+  for (const span of spans) {
+    if (span.textContent?.trim()) {
+      span.classList.add("liucai-highlight--first");
+      break;
+    }
+  }
+
   for (let index = spans.length - 1; index >= 0; index -= 1) {
     if (spans[index].textContent?.trim()) {
       spans[index].classList.add("liucai-highlight--last");

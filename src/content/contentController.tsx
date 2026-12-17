@@ -116,6 +116,7 @@ export class ContentController {
   private mouseDownStartedInUi = false;
   private ignorePageClickUntilMouseDown = false;
   private editorDirty = false;
+  private hoveredHighlightId: string | null = null;
   private disposed = false;
 
   async initialize(): Promise<void> {
@@ -254,6 +255,7 @@ export class ContentController {
   private closeAnswerUiForRecall(): void {
     this.aiRequestId += 1;
     this.cancelAiRequest();
+    this.setHoveredHighlight(null);
     this.hoverRequests.clear();
     this.mounts.hideHighlightTooltip();
     if (!this.editorDirty) this.mounts.hidePopover();
@@ -290,6 +292,7 @@ export class ContentController {
     this.ignorePageClickUntilMouseDown = false;
     this.aiRequestId += 1;
     this.cancelAiRequest();
+    this.setHoveredHighlight(null);
     this.hoverRequests.clear();
     this.mounts.hideAll();
     for (const span of Array.from(document.querySelectorAll<HTMLElement>(".liucai-highlight"))) {
@@ -582,17 +585,23 @@ export class ContentController {
   private handleHighlightPointerOver = (event: PointerEvent): void => {
     if (event.buttons) return;
     if (this.isMaskedTarget(event.target)) {
+      this.setHoveredHighlight(null);
       this.hoverRequests.clear();
       this.mounts.hideHighlightTooltip();
       return;
     }
-    const highlight = this.getTooltipHighlight(event.target);
+    const highlight = (event.target as Element | null)?.closest?.(".liucai-highlight") as HTMLElement | null;
     if (!highlight || this.isInsideHighlight(highlight, event.relatedTarget)) {
       return;
     }
 
     const id = highlight.dataset.id;
     if (!id) {
+      return;
+    }
+
+    this.setHoveredHighlight(id);
+    if (!this.getTooltipHighlight(event.target)) {
       return;
     }
 
@@ -620,14 +629,24 @@ export class ContentController {
     if (this.mounts.isTooltipHost(event.relatedTarget)) return;
     if (this.mounts.isTooltipHost(event.target)) {
       this.mounts.hideHighlightTooltip();
+      const targetHighlight = (event.relatedTarget as Element | null)?.closest?.(".liucai-highlight") as HTMLElement | null;
+      if (!targetHighlight) {
+        this.setHoveredHighlight(null);
+      }
       return;
     }
 
-    const highlight = this.getTooltipHighlight(event.target);
+    const highlight = (event.target as Element | null)?.closest?.(".liucai-highlight") as HTMLElement | null;
     if (!highlight || this.isInsideHighlight(highlight, event.relatedTarget)) {
       return;
     }
     const id = highlight.dataset.id;
+    if (id && this.hoveredHighlightId === id) {
+      this.setHoveredHighlight(null);
+    }
+    if (!this.getTooltipHighlight(event.target)) {
+      return;
+    }
     if (id) {
       this.hoverRequests.clear(id);
     }
@@ -643,6 +662,7 @@ export class ContentController {
     if (this.mounts.isTooltipHost(event.target) || this.mounts.isRecallDeleteHost(event.target)) {
       return;
     }
+    this.setHoveredHighlight(null);
     this.hoverRequests.clear();
     this.mounts.hideHighlightTooltip();
     this.mounts.hideRecallDelete();
@@ -1377,10 +1397,31 @@ export class ContentController {
     };
   }
 
+  private setHoveredHighlight(id: string | null): void {
+    if (this.hoveredHighlightId === id) {
+      return;
+    }
+    if (this.hoveredHighlightId) {
+      for (const span of this.getHighlightSpans(this.hoveredHighlightId)) {
+        span.classList.remove("liucai-highlight--hovered");
+      }
+    }
+    this.hoveredHighlightId = id;
+    if (id) {
+      for (const span of this.getHighlightSpans(id)) {
+        span.classList.add("liucai-highlight--hovered");
+      }
+    }
+  }
+
   private getHighlightSpans(id: string): HTMLElement[] {
+    if (typeof document.querySelectorAll !== "function") {
+      return [];
+    }
+    const escapedId = typeof CSS?.escape === "function" ? CSS.escape(id) : id;
     return Array.from(
       document.querySelectorAll<HTMLElement>(
-        `.liucai-highlight[data-id="${CSS.escape(id)}"]`,
+        `.liucai-highlight[data-id="${escapedId}"]`,
       ),
     );
   }

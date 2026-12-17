@@ -1,10 +1,10 @@
 import {
   CopyIcon,
   DownloadSimpleIcon,
+  EyeClosedIcon,
   ListBulletsIcon,
   NotePencilIcon,
   PaletteIcon,
-  RectangleDashedIcon,
   SparkleIcon,
   TagIcon,
   TrashIcon,
@@ -65,7 +65,7 @@ export function SelectionToolbar(props: {
         </IconButton>
       ) : null}
       {props.onMask && <IconButton kind="mask" label={props.copy.recall.mask} onClick={props.onMask}>
-        <RectangleDashedIcon aria-hidden weight="regular" />
+        <EyeClosedIcon aria-hidden weight="regular" />
       </IconButton>}
     </>
   );
@@ -83,7 +83,7 @@ export function LearningToolbar(props: {
         <SparkleIcon aria-hidden weight="regular" />
       </IconButton>}
       {props.onMask && <IconButton kind="mask" label={props.copy.recall.mask} onClick={props.onMask}>
-        <RectangleDashedIcon aria-hidden weight="regular" />
+        <EyeClosedIcon aria-hidden weight="regular" />
       </IconButton>}
       <IconButton kind="copy" label={props.copy.recall.copy} onClick={props.onCopy}>
         <CopyIcon aria-hidden />
@@ -157,7 +157,12 @@ export function AiExplanationCard(props: {
           <SparkleIcon aria-hidden weight="regular" />
           <span title={props.subject}>{props.subject}</span>
         </div>
-        <button className="liucai-ai-card__close" title={props.copy.aiClose} onClick={props.onClose}>
+        <button
+          className="liucai-ai-card__close"
+          aria-label={props.copy.aiClose}
+          title={props.copy.aiClose}
+          onClick={props.onClose}
+        >
           <XIcon aria-hidden weight="regular" />
         </button>
       </header>
@@ -361,7 +366,12 @@ export function HighlightSidebar(props: {
           <h2>{props.copy.sidebarTitle}</h2>
           <span className="liucai-sidebar__count">{props.copy.highlightCount(props.records.length)}</span>
         </div>
-        <button className="liucai-sidebar__close" title={props.copy.collapse} onClick={props.onClose}>
+        <button
+          className="liucai-sidebar__close"
+          aria-label={props.copy.collapse}
+          title={props.copy.collapse}
+          onClick={props.onClose}
+        >
           <XIcon aria-hidden weight="regular" />
         </button>
       </header>

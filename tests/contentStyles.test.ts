@@ -46,6 +46,17 @@ test("keeps wrapped article highlights as one marker instead of cloned chips", a
   assert.match(rule, /padding:\s*0\.08em 0;/);
 });
 
+test("keeps multi-span highlights visually unified on hover without per-span border boxes", async () => {
+  const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
+  const hoverRule = css.match(/\.liucai-highlight:hover,\s*\.liucai-highlight--hovered\s*\{[^}]*\}/s)?.[0];
+
+  assert.ok(hoverRule);
+  assert.doesNotMatch(hoverRule, /box-shadow:/);
+  assert.match(css, /\.liucai-highlight--first:not\(\.liucai-highlight--last\)/);
+  assert.match(css, /\.liucai-highlight--last:not\(\.liucai-highlight--first\)/);
+  assert.match(css, /\.liucai-highlight\[data-color="gold"\]:is\(:hover, \.liucai-highlight--hovered\)/);
+});
+
 test("shows complete highlight text and notes in sidebar cards", async () => {
   const css = await readFile(new URL("../public/content.css", import.meta.url), "utf8");
   const textRule = css.match(/\.liucai-sidebar-item__text\s*\{[^}]*\}/s)?.[0];
