@@ -201,6 +201,7 @@ export interface HighlightsCopy {
   addTag: string;
   tagPlaceholder: string;
   removeTag: string;
+  tooManyTags: (limit: number) => string;
   source: string;
   createdAt: (date: string) => string;
   updatedAt: (date: string) => string;
@@ -249,6 +250,7 @@ export interface ContentCopy {
   save: string;
   saving: string;
   saveFailed: string;
+  tooManyTags: (limit: number) => string;
   aiLoading: string;
   aiTitle: string;
   aiExample: string;
@@ -618,6 +620,7 @@ const HIGHLIGHTS_COPY: Record<ResolvedLocale, HighlightsCopy> = {
     addTag: "添加标签",
     tagPlaceholder: "输入标签",
     removeTag: "移除标签",
+    tooManyTags: (limit) => `最多添加 ${limit} 个标签`,
     source: "来源",
     createdAt: (date) => `创建于 ${date}`,
     updatedAt: (date) => `更新于 ${date}`,
@@ -704,6 +707,7 @@ const HIGHLIGHTS_COPY: Record<ResolvedLocale, HighlightsCopy> = {
     addTag: "Add tag",
     tagPlaceholder: "Enter a tag",
     removeTag: "Remove tag",
+    tooManyTags: (limit) => `You can add up to ${limit} tags.`,
     source: "Source",
     createdAt: (date) => `Created ${date}`,
     updatedAt: (date) => `Updated ${date}`,
@@ -757,6 +761,7 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
     save: "保存",
     saving: "保存中…",
     saveFailed: "保存失败，请重试",
+    tooManyTags: (limit) => `最多添加 ${limit} 个标签`,
     aiLoading: "正在理解这段内容…",
     aiTitle: "AI 轻解释",
     aiExample: "举个栗子🌰",
@@ -820,6 +825,7 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
     save: "Save",
     saving: "Saving…",
     saveFailed: "Could not save. Try again.",
+    tooManyTags: (limit) => `You can add up to ${limit} tags.`,
     aiLoading: "Understanding this selection…",
     aiTitle: "Quick AI explanation",
     aiExample: "Example",

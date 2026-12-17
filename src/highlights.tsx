@@ -40,7 +40,7 @@ import { createRoot } from "react-dom/client";
 import { HIGHLIGHT_ACCENT } from "./content/highlightTooltip";
 import { formatAiExplanationNote } from "./ai/aiNote";
 import { SafeMarkdown } from "./content/safeMarkdown";
-import { parseTags } from "./content/tags";
+import { MAX_HIGHLIGHT_TAGS, parseTags } from "./content/tags";
 import { generateUuid } from "./shared/id";
 import {
   LOCAL_DATABASE_SCOPE_STORAGE_KEY,
@@ -1107,27 +1107,34 @@ function TagSection({
 }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function add(): Promise<void> {
     const next = parseTags(`${tags.join(",")},${draft}`);
+    if (next.length > MAX_HIGHLIGHT_TAGS) {
+      setErrorMessage(copy.tooManyTags(MAX_HIGHLIGHT_TAGS));
+      return;
+    }
     setAdding(false);
     setDraft("");
-    if (next.join("\u0000") === tags.join("\u0000")) return;
+    if (next.join("\u0000") === tags.join("\u0000")) {
+      setErrorMessage(null);
+      return;
+    }
     try {
-      setFailed(false);
+      setErrorMessage(null);
       await onSave(next);
     } catch {
-      setFailed(true);
+      setErrorMessage(copy.saveFailed);
     }
   }
 
   async function remove(tag: string): Promise<void> {
     try {
-      setFailed(false);
+      setErrorMessage(null);
       await onSave(tags.filter((value) => value !== tag));
     } catch {
-      setFailed(true);
+      setErrorMessage(copy.saveFailed);
     }
   }
 
@@ -1155,6 +1162,7 @@ function TagSection({
                 if (event.key === "Enter") void add();
                 if (event.key === "Escape") {
                   setDraft("");
+                  setErrorMessage(null);
                   setAdding(false);
                 }
               }}
@@ -1169,7 +1177,7 @@ function TagSection({
           )}
         </li>
       </ul>
-      {failed ? <p className="lc-drawer__error" role="alert">{copy.saveFailed}</p> : null}
+      {errorMessage ? <p className="lc-drawer__error" role="alert">{errorMessage}</p> : null}
     </section>
   );
 }

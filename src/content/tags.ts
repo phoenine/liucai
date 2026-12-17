@@ -1,3 +1,5 @@
+export const MAX_HIGHLIGHT_TAGS = 100;
+
 export function parseTags(value: string): string[] {
   const seen = new Set<string>();
   const tags: string[] = [];
