@@ -42,6 +42,14 @@ import {
   normalizePreferences,
   PREFERENCES_STORAGE_KEY,
 } from "./shared/preferences";
+import {
+  applySyncStatus,
+  canExpandSyncPanel,
+  INITIAL_SYNC_PANEL_STATE,
+  isSyncPanelExpanded,
+  toggleSyncPanel,
+  type SyncPanelState,
+} from "./popupSyncState";
 import "./popup.css";
 
 const HELP_URL = "https://github.com/phoenine/liucai/issues/new";
@@ -59,11 +67,11 @@ function PopupApp() {
   const [recallEnabled, setRecallEnabled] = useState(true);
   const [recallUpdating, setRecallUpdating] = useState(false);
   const [recallError, setRecallError] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [syncPanel, setSyncPanel] = useState<SyncPanelState>(INITIAL_SYNC_PANEL_STATE);
+  const syncStatus = syncPanel.status;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [syncExpanded, setSyncExpanded] = useState(false);
   const [showRawSyncError, setShowRawSyncError] = useState(false);
   const [authAction, setAuthAction] = useState<"auth" | "LIUCAI_SYNC_SIGN_OUT" | "LIUCAI_SYNC_RETRY" | null>(null);
   const authBusy = authAction !== null;
@@ -87,7 +95,7 @@ function PopupApp() {
         const loadedCopy = getPopupCopy(resolveInterfaceLocale(loaded.general.interfaceLanguage));
         void loadCurrentPageStatus(loadedCopy).then(setState);
         void sendSyncRequest({ type: "LIUCAI_SYNC_GET_STATUS" }, loadedCopy.syncUnavailable)
-          .then(setSyncStatus)
+          .then((next) => setSyncPanel((current) => applySyncStatus(current, next)))
           .catch((error) => setAuthNotice(error instanceof Error ? error.message : String(error)));
       });
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
@@ -162,10 +170,9 @@ function PopupApp() {
         email,
         password,
       }, copy.syncUnavailable);
-      setSyncStatus(next);
+      setSyncPanel((current) => applySyncStatus(current, next));
       setPassword("");
       if (next.signedIn) {
-        setSyncExpanded(false);
         setShowRawSyncError(false);
       }
       if (action === "sign-up" && !next.signedIn) {
@@ -184,9 +191,8 @@ function PopupApp() {
     setAuthNotice(null);
     try {
       const next = await sendSyncRequest({ type }, copy.syncUnavailable);
-      setSyncStatus(next);
+      setSyncPanel((current) => applySyncStatus(current, next));
       if (!next.signedIn) {
-        setSyncExpanded(false);
         setShowRawSyncError(false);
       }
     } catch (error) {
@@ -217,14 +223,20 @@ function PopupApp() {
     return <PopupHelp copy={copy} onBack={() => setHelpOpen(false)} popupTheme={popupTheme} />;
   }
 
-  const canExpand = !!syncStatus && (syncStatus.signedIn || syncStatus.configured !== false);
+  const canExpand = canExpandSyncPanel(syncStatus);
+  const syncExpanded = isSyncPanelExpanded(syncPanel);
+  const authSyncExpanded = syncExpanded && !syncStatus?.signedIn;
   const rawSyncError = authNotice ?? syncStatus?.error ?? null;
   const syncTone = syncStatus?.signedIn
     ? (rawSyncError ? "error" : "ok")
     : (rawSyncError ? "error" : "local");
 
   return (
-    <main className="lc-popup" data-theme={popupTheme}>
+    <main
+      className="lc-popup"
+      data-sync-expanded={authSyncExpanded ? "auth" : undefined}
+      data-theme={popupTheme}
+    >
       <header className="lc-popup__header">
         <div className="lc-popup__brand">
           <img alt="" aria-hidden="true" className="lc-popup__logo" src="icon128.png" />
@@ -292,7 +304,7 @@ function PopupApp() {
               aria-expanded={syncExpanded}
               aria-controls="sync-details"
               disabled={!canExpand}
-              onClick={() => setSyncExpanded(!syncExpanded)}
+              onClick={() => setSyncPanel((current) => toggleSyncPanel(current))}
             >
               <span className="lc-popup__tile lc-popup__tile--sync" data-state={syncTone}>
                 <CloudIcon aria-hidden="true" size={16} />
@@ -333,7 +345,7 @@ function PopupApp() {
                   aria-hidden="true"
                   className="lc-popup__chevron-btn"
                   data-expanded={syncExpanded ? "true" : undefined}
-                  onClick={() => setSyncExpanded(!syncExpanded)}
+                  onClick={() => setSyncPanel((current) => toggleSyncPanel(current))}
                   tabIndex={-1}
                   type="button"
                 >
@@ -633,17 +645,20 @@ function PageStats({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
 
   return (
     <ul aria-label={copy.currentPage} className="lc-popup__stats" data-disabled={page.disabled ? "true" : undefined}>
-      {items.map((item) => (
-        <li key={item.label}>
-          <span className="lc-popup__stat-value" data-muted={item.value === 0 || item.value === "—"}>
-            {item.value}
-          </span>
-          <span className="lc-popup__stat-label">
-            <item.icon aria-hidden="true" className={`lc-popup__stat-icon lc-popup__stat-icon--${item.tone}`} size={13} weight="regular" />
-            {item.label}
-          </span>
-        </li>
-      ))}
+      {items.map((item) => {
+        const isMuted = item.value === 0 || item.value === "—";
+        return (
+          <li data-active={!isMuted ? "true" : undefined} key={item.label}>
+            <span className="lc-popup__stat-value" data-muted={isMuted}>
+              {item.value}
+            </span>
+            <span className="lc-popup__stat-label">
+              <item.icon aria-hidden="true" className={`lc-popup__stat-icon lc-popup__stat-icon--${item.tone}`} size={13} weight="regular" />
+              {item.label}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

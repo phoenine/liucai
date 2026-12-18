@@ -6,7 +6,7 @@
   --lc-ink-hover: #29334a;
   --lc-text: #1c1b18;
   --lc-text-sub: #666158;
-  --lc-text-faint: #968f84;
+  --lc-text-faint: #7d776c;
   --lc-line: rgba(60, 45, 25, 0.09);
   --lc-line-strong: rgba(60, 45, 25, 0.16);
   --lc-card-shadow: 0 1px 2px rgba(45, 34, 18, 0.045);
@@ -44,7 +44,7 @@
   --lc-ink-hover: #1e293b;
   --lc-text: #0f172a;
   --lc-text-sub: #5b6678;
-  --lc-text-faint: #8c96a8;
+  --lc-text-faint: #6f7a8d;
   --lc-line: rgba(15, 23, 42, 0.08);
   --lc-line-strong: rgba(15, 23, 42, 0.15);
   --lc-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -265,36 +265,36 @@ p, .lc-popup__muted {
 }
 
 .lc-popup__stats {
-  background: var(--lc-surface-soft);
+  background: var(--lc-surface);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   list-style: none;
   margin: 0;
-  padding: 8px 4px;
+  padding: 10px 6px;
 }
 
 .lc-popup__stats li {
-  padding: 2px 0;
+  padding: 1px 0;
   position: relative;
   text-align: center;
 }
 
 .lc-popup__stats li + li::before {
   background: var(--lc-line);
-  bottom: 7px;
+  bottom: 6px;
   content: "";
   left: 0;
   position: absolute;
-  top: 7px;
+  top: 6px;
   width: 1px;
 }
 
 .lc-popup__stat-value {
   color: var(--lc-ink);
   display: block;
-  font-size: 18px;
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.15;
   overflow-wrap: anywhere;
@@ -309,10 +309,15 @@ p, .lc-popup__muted {
   align-items: center;
   color: var(--lc-text-sub);
   display: inline-flex;
-  font-size: 11px;
+  font-size: 11.5px;
   gap: 3px;
   justify-content: center;
-  margin-top: 3px;
+  margin-top: 4px;
+}
+
+.lc-popup__stats li[data-active="true"] .lc-popup__stat-label {
+  color: var(--lc-text);
+  font-weight: 550;
 }
 
 :lang(en) .lc-popup__stat-label {
@@ -324,6 +329,15 @@ p, .lc-popup__muted {
 .lc-popup__stat-icon--note { color: var(--lc-blue); }
 .lc-popup__stat-icon--tag { color: var(--lc-teal); }
 .lc-popup__stat-icon--mask { color: var(--lc-violet); }
+
+.lc-popup__stats[data-disabled="true"] li[data-active="true"] .lc-popup__stat-value {
+  color: var(--lc-text-sub);
+}
+
+.lc-popup__stats[data-disabled="true"] li[data-active="true"] .lc-popup__stat-label {
+  color: var(--lc-text-sub);
+  font-weight: 400;
+}
 
 .lc-popup__stats[data-disabled="true"] svg {
   opacity: 0.55;
@@ -725,6 +739,49 @@ p, .lc-popup__muted {
 .lc-popup__footer button:focus-visible {
   background: rgba(23, 32, 51, 0.06);
   color: var(--lc-ink);
+}
+
+/* Compact vertical rhythm when the signed-out cloud sync form is expanded so 348x600 popups keep the footer visible without scrolling. */
+.lc-popup[data-sync-expanded="auth"] .lc-popup__header {
+  padding: 8px 14px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__body {
+  gap: 7px;
+  padding: 9px 12px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__page-top {
+  padding: 9px 13px 8px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__stats {
+  padding: 8px 6px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__library-button {
+  height: 36px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__control-row {
+  padding: 8px 13px;
+}
+
+.lc-popup[data-sync-expanded="auth"] #sync-details {
+  padding: 8px 13px;
+}
+
+.lc-popup[data-sync-expanded="auth"] #sync-details input {
+  height: 30px;
+  margin-bottom: 6px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__button-row button {
+  height: 30px;
+}
+
+.lc-popup[data-sync-expanded="auth"] .lc-popup__site-button {
+  padding: 7px 13px;
 }
 
 /* Help View */
