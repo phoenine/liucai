@@ -40,7 +40,7 @@ import { createRoot } from "react-dom/client";
 import { HIGHLIGHT_ACCENT } from "./content/highlightTooltip";
 import { formatAiExplanationNote } from "./ai/aiNote";
 import { SafeMarkdown } from "./content/safeMarkdown";
-import { parseTags } from "./content/tags";
+import { MAX_HIGHLIGHT_TAGS, parseTags } from "./content/tags";
 import { generateUuid } from "./shared/id";
 import {
   LOCAL_DATABASE_SCOPE_STORAGE_KEY,
@@ -58,7 +58,14 @@ import {
   type HighlightsView,
   type ResolvedLocale,
 } from "./shared/localization";
-import { DEFAULT_PREFERENCES, loadPreferences } from "./shared/preferences";
+import {
+  DEFAULT_PREFERENCES,
+  PREFERENCES_STORAGE_KEY,
+  loadPreferences,
+  normalizePreferences,
+  type LiucaiPreferencesV1,
+  type PopupTheme,
+} from "./shared/preferences";
 import type {
   HighlightColor,
   HighlightLibrary,
@@ -98,12 +105,26 @@ const VIEWS: { id: HighlightsView; icon: typeof StackIcon }[] = [
 ];
 const SORTS: HighlightsSort[] = ["latest", "oldest", "position"];
 const RECENT_PAGE_LIMIT = 8;
+const CARD_TAG_LIMIT = 4;
 const LAYOUT_STORAGE_KEY = "liucai.library.layout";
 const SIDEBAR_STORAGE_KEY = "liucai.library.sidebar";
+const THEME_STORAGE_KEY = "liucai.library.theme";
 const SHORT_TEXT_LENGTH = 24;
+const STUCK_ENTER_TOP = -8;
+const STUCK_EXIT_TOP = 12;
+const DRAWER_FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex=\"-1\"])",
+].join(", ");
 
 function HighlightsApp() {
   const [locale, setLocale] = useState<ResolvedLocale>("zh-CN");
+  const [theme, setTheme] = useState<PopupTheme>(() => readCachedTheme() ?? DEFAULT_PREFERENCES.general.popupTheme);
+  const [themeReady, setThemeReady] = useState<boolean>(() => readCachedTheme() !== null);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [view, setView] = useState<HighlightsView>("all");
   const [pageId, setPageId] = useState<string | null>(null);
@@ -119,9 +140,13 @@ function HighlightsApp() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, { note: string; tags: string[] }>>({});
   const [toast, setToast] = useState<string | null>(null);
-  const [toolbarStuck, setToolbarStuck] = useState(false);
+  const toolbarStuckRef = useRef(false);
   const browseRef = useRef<HTMLDivElement>(null);
   const browseSentinelRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const drawerTriggerRef = useRef<HTMLElement | null>(null);
+  const preferencesRevisionRef = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const copy = getHighlightsCopy(locale);
 
@@ -131,31 +156,52 @@ function HighlightsApp() {
   }, []);
 
   useEffect(() => {
-    void loadPreferences()
-      .catch(() => DEFAULT_PREFERENCES)
-      .then((preferences) => {
-        setLocale(resolveInterfaceLocale(preferences.general.interfaceLanguage));
-        return reload(false);
-      });
-  }, [reload]);
+    let cancelled = false;
 
-  useEffect(() => {
+    const applyPreferences = (preferences: LiucaiPreferencesV1) => {
+      setLocale(resolveInterfaceLocale(preferences.general.interfaceLanguage));
+      setTheme(preferences.general.popupTheme);
+      setThemeReady(true);
+    };
+
     const handleStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string,
     ) => {
-      if (areaName !== "local" || !changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]) return;
-      setPageId(null);
-      setSelectedId(null);
-      setEdits({});
-      void reload(true);
+      if (areaName !== "local") return;
+      if (changes[PREFERENCES_STORAGE_KEY]) {
+        preferencesRevisionRef.current += 1;
+        applyPreferences(normalizePreferences(changes[PREFERENCES_STORAGE_KEY].newValue));
+      }
+      if (changes[LOCAL_DATABASE_SCOPE_STORAGE_KEY]) {
+        setPageId(null);
+        setSelectedId(null);
+        drawerTriggerRef.current = null;
+        setEdits({});
+        void reload(true);
+      }
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") void reload(false);
     };
     chrome.storage.onChanged.addListener(handleStorageChange);
     document.addEventListener("visibilitychange", handleVisibility);
+
+    const readRevision = preferencesRevisionRef.current;
+    void loadPreferences()
+      .then((preferences) => {
+        if (cancelled || preferencesRevisionRef.current !== readRevision) return;
+        applyPreferences(preferences);
+      })
+      .catch(() => {
+        if (!cancelled) setThemeReady(true);
+      })
+      .finally(() => {
+        if (!cancelled) void reload(false);
+      });
+
     return () => {
+      cancelled = true;
       chrome.storage.onChanged.removeListener(handleStorageChange);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
@@ -165,6 +211,13 @@ function HighlightsApp() {
     document.documentElement.lang = locale;
     document.title = copy.pageTitle;
   }, [copy.pageTitle, locale]);
+
+  useLayoutEffect(() => {
+    if (!themeReady) return;
+    delete document.documentElement.dataset.themePending;
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme, themeReady]);
 
   useEffect(() => {
     window.localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
@@ -203,40 +256,34 @@ function HighlightsApp() {
   const showToolbar = library !== null && library.highlightCount > 0;
   useEffect(() => {
     const sentinel = browseSentinelRef.current;
-    if (!showToolbar || !sentinel) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setToolbarStuck(!entry.isIntersecting);
-    });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [showToolbar]);
-
-  useLayoutEffect(() => {
     const browse = browseRef.current;
-    if (!showToolbar || !browse) {
-      document.documentElement.style.removeProperty("--lc-drawer-top");
+    if (!showToolbar || !sentinel || !browse) {
+      toolbarStuckRef.current = false;
       return;
     }
     let frame = 0;
-    const syncDrawerTop = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const bottom = browse.getBoundingClientRect().bottom;
-        const clearance = Math.max(12, Math.ceil(bottom) + 12);
-        document.documentElement.style.setProperty("--lc-drawer-top", `${clearance}px`);
-      });
+    const updateStuck = () => {
+      frame = 0;
+      const top = sentinel.getBoundingClientRect().top;
+      const next = toolbarStuckRef.current ? top < STUCK_EXIT_TOP : top <= STUCK_ENTER_TOP;
+      const nextAttr = next ? "true" : "false";
+      if (next === toolbarStuckRef.current && browse.dataset.stuck === nextAttr) {
+        return;
+      }
+      toolbarStuckRef.current = next;
+      browse.dataset.stuck = nextAttr;
     };
-    syncDrawerTop();
-    const observer = new ResizeObserver(syncDrawerTop);
-    observer.observe(browse);
-    window.addEventListener("scroll", syncDrawerTop, { passive: true });
-    window.addEventListener("resize", syncDrawerTop);
+    const scheduleUpdate = () => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(updateStuck);
+    };
+    updateStuck();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("scroll", syncDrawerTop);
-      window.removeEventListener("resize", syncDrawerTop);
-      document.documentElement.style.removeProperty("--lc-drawer-top");
+      if (frame !== 0) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, [showToolbar]);
 
@@ -259,8 +306,20 @@ function HighlightsApp() {
     [copy, tags, view, visibleItems],
   );
   const selectedItem = items.find((item) => item.highlight.id === selectedId) ?? null;
+  const drawerOpen = selectedItem !== null;
   const selectedIndex = selectedItem ? visibleItems.indexOf(selectedItem) : -1;
   const activeFilterCount = Number(withNotes) + Number(withTags);
+
+  useEffect(() => {
+    const sidebar = sidebarRef.current;
+    const main = mainRef.current;
+    if (sidebar) sidebar.inert = drawerOpen;
+    if (main) main.inert = drawerOpen;
+    return () => {
+      if (sidebar) sidebar.inert = false;
+      if (main) main.inert = false;
+    };
+  }, [drawerOpen]);
 
   function showToast(message: string): void {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
@@ -280,8 +339,26 @@ function HighlightsApp() {
     }
   }
 
+  const openDrawer = useCallback((id: string, trigger?: HTMLElement | null) => {
+    if (selectedId === null) {
+      const candidate = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      drawerTriggerRef.current = candidate;
+    }
+    setSelectedId(id);
+  }, [selectedId]);
+
+  const closeDrawer = useCallback(() => {
+    setSelectedId(null);
+    const trigger = drawerTriggerRef.current;
+    drawerTriggerRef.current = null;
+    if (trigger && trigger.isConnected) {
+      requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+    }
+  }, []);
+
   async function removeHighlight(record: HighlightRecord): Promise<void> {
     await deleteHighlight(record);
+    drawerTriggerRef.current = null;
     setSelectedId(null);
     await reload(false);
   }
@@ -319,7 +396,7 @@ function HighlightsApp() {
     tags: tags.length,
     colors: usedColors.length,
   };
-  const heading = activePage ? activePage.title || copy.untitledPage : copy.views[view];
+  const heading = activePage ? formatPageTitle(activePage, copy.untitledPage) : copy.views[view];
   const signedIn = state.status === "ready" && state.syncStatus.signedIn;
   const scopeLabel = state.status !== "ready"
     ? null
@@ -328,8 +405,12 @@ function HighlightsApp() {
       : copy.guestScope;
 
   return (
-    <div className="lc-app" data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"}>
-      <aside className="lc-sidebar">
+    <div
+      className="lc-app"
+      data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"}
+      data-theme={theme}
+    >
+      <aside className="lc-sidebar" ref={sidebarRef}>
         <div className="lc-sidebar__brand">
           <button
             aria-label={sidebarCollapsed ? copy.expandSidebar : undefined}
@@ -383,12 +464,12 @@ function HighlightsApp() {
                     aria-current={pageId === group.page.id ? "page" : undefined}
                     className="lc-recent-page"
                     onClick={() => selectPage(group.page.id)}
-                    title={`${group.page.title || copy.untitledPage}\n${group.page.originalUrl}\n${copy.updatedAt(formatDateTime(group.latestUpdatedAt, locale))}`}
+                    title={`${formatPageTitle(group.page, copy.untitledPage)}\n${group.page.originalUrl}\n${copy.updatedAt(formatDateTime(group.latestUpdatedAt, locale))}`}
                     type="button"
                   >
                     <SiteIcon url={group.page.originalUrl} />
                     <span className="lc-recent-page__body">
-                      <strong>{group.page.title || copy.untitledPage}</strong>
+                      <strong>{formatPageTitle(group.page, copy.untitledPage)}</strong>
                       <span>{displayHost(group.page.originalUrl)} · {formatMonthDay(group.latestUpdatedAt, locale)}</span>
                     </span>
                     <em>{group.highlights.length}</em>
@@ -400,9 +481,10 @@ function HighlightsApp() {
         ) : null}
 
         <button
+          aria-label={copy.settings}
           className="lc-sidebar__settings"
           onClick={() => void openSettings()}
-          title={sidebarCollapsed ? copy.settings : undefined}
+          title={copy.settings}
           type="button"
         >
           <GearSixIcon aria-hidden="true" size={18} />
@@ -410,7 +492,7 @@ function HighlightsApp() {
         </button>
       </aside>
 
-      <main className="lc-main">
+      <main className="lc-main" ref={mainRef}>
         <header className="lc-header">
           <div className="lc-header__title">
             <h1 title={heading}>{heading}</h1>
@@ -430,7 +512,7 @@ function HighlightsApp() {
         {showToolbar ? (
           <>
             <div aria-hidden="true" className="lc-browse-sentinel" ref={browseSentinelRef} />
-            <div className="lc-browse" data-stuck={toolbarStuck} ref={browseRef}>
+            <div className="lc-browse" ref={browseRef}>
             <section aria-label={copy.searchLabel} className="lc-toolbar">
               <label className="lc-search">
                 <span className="lc-visually-hidden">{copy.searchLabel}</span>
@@ -464,6 +546,9 @@ function HighlightsApp() {
                       }}
                       type="button"
                     >
+                      <span aria-hidden="true" className="lc-menu__check">
+                        <XIcon aria-hidden="true" size={13} />
+                      </span>
                       {copy.clearFilters}
                     </button>
                   </>
@@ -580,7 +665,7 @@ function HighlightsApp() {
                     locale={locale}
                     menuId={`${section.key}:${item.highlight.id}`}
                     onCopy={() => void copyHighlight(item.highlight)}
-                    onOpen={() => setSelectedId(item.highlight.id)}
+                    onOpen={(trigger) => openDrawer(item.highlight.id, trigger)}
                     onToggleMenu={setOpenMenu}
                     openMenu={openMenu}
                     selected={selectedId === item.highlight.id}
@@ -599,7 +684,7 @@ function HighlightsApp() {
           item={selectedItem}
           key={selectedItem.highlight.id}
           locale={locale}
-          onClose={() => setSelectedId(null)}
+          onClose={closeDrawer}
           onCopy={() => void copyHighlight(selectedItem.highlight)}
           onDelete={() => removeHighlight(selectedItem.highlight)}
           onNext={selectedIndex >= 0 && selectedIndex < visibleItems.length - 1
@@ -675,16 +760,23 @@ function HighlightCard({
   locale: ResolvedLocale;
   menuId: string;
   onCopy: () => void;
-  onOpen: () => void;
+  onOpen: (trigger?: HTMLElement | null) => void;
   onToggleMenu: (id: string | null) => void;
   openMenu: string | null;
   selected: boolean;
 }) {
   const { highlight, page } = item;
   const note = highlight.note.trim();
+  const pageTitle = formatPageTitle(page, copy.untitledPage);
+  const host = displayHost(page.originalUrl);
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  const hiddenTags = highlight.tags.slice(CARD_TAG_LIMIT);
+  const visibleTags = tagsExpanded ? highlight.tags : highlight.tags.slice(0, CARD_TAG_LIMIT);
+  const hiddenTagsText = hiddenTags.map((value) => `#${value}`).join(" ");
   const short = isShortText(highlight.text);
   const long = highlight.text.length > 140 || note.length > 120;
   const menuOpen = openMenu === menuId;
+  const cardRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useDismiss(menuRef, menuOpen, () => onToggleMenu(null));
 
@@ -693,20 +785,32 @@ function HighlightCard({
       aria-label={`${copy.viewDetails}: ${highlight.text.slice(0, 40)}`}
       className="lc-card"
       data-selected={selected}
-      onClick={onOpen}
+      onClick={() => onOpen(cardRef.current)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onOpen();
+          onOpen(cardRef.current);
         }
       }}
+      ref={cardRef}
       style={accentStyle(highlight.color)}
       tabIndex={0}
     >
       <header className="lc-card__header">
         <i aria-label={copy.colors[highlight.color]} className="lc-card__mark" role="img" />
-        {short ? <h3 className="lc-card__title">{highlight.text}</h3> : null}
+        <button
+          aria-label={copy.copyText}
+          className="lc-card__copy"
+          onClick={(event) => {
+            event.stopPropagation();
+            onCopy();
+          }}
+          title={copy.copyText}
+          type="button"
+        >
+          <CopyIcon aria-hidden="true" size={15} />
+        </button>
         <div className="lc-menu-anchor lc-card__menu" ref={menuRef}>
           <button
             aria-expanded={menuOpen}
@@ -722,7 +826,8 @@ function HighlightCard({
           </button>
           {menuOpen ? (
             <div className="lc-menu lc-menu--end" onClick={(event) => event.stopPropagation()} role="menu">
-              <button className="lc-menu__item" onClick={() => { onToggleMenu(null); onOpen(); }} role="menuitem" type="button">
+              <button className="lc-menu__item" onClick={() => { onToggleMenu(null); onOpen(cardRef.current); }} role="menuitem" type="button">
+                <SidebarSimpleIcon aria-hidden="true" size={15} />
                 {copy.viewDetails}
               </button>
               <button className="lc-menu__item" onClick={() => { onToggleMenu(null); onCopy(); }} role="menuitem" type="button">
@@ -745,7 +850,7 @@ function HighlightCard({
         </div>
       </header>
 
-      {short ? null : <p className="lc-card__text">{highlight.text}</p>}
+      {short ? <h3 className="lc-card__title">{highlight.text}</h3> : <p className="lc-card__text">{highlight.text}</p>}
 
       {note ? (
         <div className="lc-card__note">
@@ -758,17 +863,41 @@ function HighlightCard({
 
       {highlight.tags.length > 0 ? (
         <ul aria-label={copy.tags} className="lc-tags">
-          {highlight.tags.map((value) => <li key={value}>#{value}</li>)}
+          {visibleTags.map((value) => <li key={value}>#{value}</li>)}
+          {hiddenTags.length > 0 ? (
+            <li className="lc-tags__overflow-item">
+              <button
+                aria-expanded={tagsExpanded}
+                aria-label={tagsExpanded ? copy.collapseSection : `${copy.tags}: ${hiddenTagsText}`}
+                className="lc-tags__overflow"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setTagsExpanded((current) => !current);
+                }}
+                title={tagsExpanded ? copy.collapseSection : hiddenTagsText}
+                type="button"
+              >
+                {tagsExpanded ? copy.collapseSection : `+${hiddenTags.length}`}
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
 
       <footer className="lc-card__footer">
-        <span className="lc-card__source" title={page.title || copy.untitledPage}>
-          <SiteIcon url={page.originalUrl} />
-          <span>{displayHost(page.originalUrl)}</span>
-        </span>
+        <SiteIcon url={page.originalUrl} />
+        <div
+          className="lc-card__source"
+          title={`${pageTitle}\n${host}`}
+        >
+          <span className="lc-card__source-title">{pageTitle}</span>
+          <span className="lc-card__source-meta">
+            <span className="lc-card__source-host">{host}</span>
+            <span aria-hidden="true">·</span>
+            <time dateTime={highlight.createdAt}>{formatDate(highlight.createdAt, locale)}</time>
+          </span>
+        </div>
         {long ? <span className="lc-card__expand">{copy.expand}</span> : null}
-        <time dateTime={highlight.createdAt}>{formatDate(highlight.createdAt, locale)}</time>
       </footer>
     </article>
   );
@@ -804,21 +933,55 @@ function DetailDrawer({
   const { highlight, page } = item;
   const note = (edited?.note ?? highlight.note).trim();
   const tags = edited?.tags ?? highlight.tags;
+  const pageTitle = formatPageTitle(page, copy.untitledPage);
+  const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
   const [deleteState, setDeleteState] = useState<DeleteState>("idle");
-  const [moreOpen, setMoreOpen] = useState(false);
   const [ai, setAi] = useState<AiState>({ status: "idle" });
-  useDismiss(moreRef, moreOpen, () => setMoreOpen(false));
 
   useEffect(() => {
-    closeRef.current?.focus();
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+      const focusable = Array.from(drawer.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE_SELECTOR))
+        .filter((element) => element.offsetParent !== null || element === document.activeElement);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawer.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (event.shiftKey) {
+        if (!active || active === first || !drawer.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !drawer.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [onClose]);
+  }, []);
 
   async function handleDelete(): Promise<void> {
     if (deleteState === "idle" || deleteState === "failed") {
@@ -837,63 +1000,98 @@ function DetailDrawer({
   return (
     <>
       <div aria-hidden="true" className="lc-drawer-scrim" onClick={onClose} />
-      <aside aria-label={copy.detailTitle} aria-modal="true" className="lc-drawer" role="dialog" style={accentStyle(highlight.color)}>
-        <button aria-label={copy.closeDetails} className="lc-drawer__close" onClick={onClose} ref={closeRef} type="button">
-          <XIcon aria-hidden="true" size={16} />
-        </button>
-
-        <div className="lc-drawer__body">
-          <header className="lc-drawer__meta">
-            <i aria-label={copy.colors[highlight.color]} className="lc-dot" role="img" />
+      <aside
+        aria-label={copy.detailTitle}
+        aria-modal="true"
+        className="lc-drawer"
+        ref={drawerRef}
+        role="dialog"
+        style={accentStyle(highlight.color)}
+        tabIndex={-1}
+      >
+        <header className="lc-drawer__header">
+          <div className="lc-drawer__meta">
+            <i aria-hidden="true" className="lc-dot" />
+            <span className="lc-drawer__color">{copy.colors[highlight.color]}</span>
+            <span aria-hidden="true">·</span>
             <time dateTime={highlight.createdAt}>{formatDateTime(highlight.createdAt, locale)}</time>
-          </header>
-
-          <blockquote className="lc-drawer__text">{highlight.text}</blockquote>
-
-          <div className="lc-drawer__actions">
-            <button onClick={onCopy} type="button">
-              <CopyIcon aria-hidden="true" size={16} />
-              {copy.copyText}
-            </button>
-            <a href={page.originalUrl} rel="noreferrer" target="_blank">
-              <ArrowSquareOutIcon aria-hidden="true" size={16} />
-              {copy.openPage}
-            </a>
-            <div className="lc-menu-anchor lc-drawer__more-anchor" ref={moreRef}>
+          </div>
+          <div className="lc-drawer__controls">
+            <div className="lc-drawer__nav">
               <button
-                aria-expanded={moreOpen}
-                aria-label={copy.moreActions}
-                className="lc-drawer__more"
-                onClick={() => setMoreOpen(!moreOpen)}
+                aria-label={copy.previous}
+                disabled={!onPrevious}
+                onClick={onPrevious}
+                title={copy.previous}
                 type="button"
               >
-                <DotsThreeIcon aria-hidden="true" size={18} weight="bold" />
+                <CaretLeftIcon aria-hidden="true" size={16} weight="bold" />
               </button>
-              {moreOpen ? (
-                <div className="lc-menu lc-menu--end" role="menu">
-                  <button
-                    className="lc-menu__item"
-                    disabled={!signedIn || ai.status === "loading"}
-                    onClick={() => {
-                      setMoreOpen(false);
-                      setAi({ status: "loading" });
-                      void requestAiReading(highlight.text, locale, (text) => setAi({ status: "streaming", text }))
-                        .then((explanation) => setAi({ status: "ready", explanation }))
-                        .catch((error) => setAi({
-                          status: "error",
-                          message: error instanceof Error ? error.message : String(error),
-                        }));
-                    }}
-                    role="menuitem"
-                    title={signedIn ? undefined : copy.aiSignInRequired}
-                    type="button"
-                  >
-                    <SparkleIcon aria-hidden="true" size={15} weight="fill" />
-                    {copy.aiReading}
-                  </button>
-                </div>
-              ) : null}
+              <button
+                aria-label={copy.next}
+                disabled={!onNext}
+                onClick={onNext}
+                title={copy.next}
+                type="button"
+              >
+                <CaretRightIcon aria-hidden="true" size={16} weight="bold" />
+              </button>
             </div>
+            <button
+              aria-label={copy.closeDetails}
+              className="lc-drawer__close"
+              onClick={onClose}
+              ref={closeRef}
+              title={copy.closeDetails}
+              type="button"
+            >
+              <XIcon aria-hidden="true" size={16} />
+            </button>
+          </div>
+        </header>
+
+        <div className="lc-drawer__body">
+          <blockquote className="lc-drawer__text">{highlight.text}</blockquote>
+
+          <a
+            aria-label={`${copy.openPage}: ${pageTitle}`}
+            className="lc-drawer__origin"
+            href={page.originalUrl}
+            rel="noreferrer"
+            target="_blank"
+            title={`${pageTitle}\n${page.originalUrl}`}
+          >
+            <SiteIcon url={page.originalUrl} />
+            <span className="lc-drawer__origin-copy">
+              <strong>{pageTitle}</strong>
+              <span>{displayHost(page.originalUrl)}</span>
+            </span>
+            <ArrowSquareOutIcon aria-hidden="true" size={14} />
+          </a>
+
+          <div className="lc-drawer__actions">
+            <button className="lc-drawer__action" onClick={onCopy} type="button">
+              <CopyIcon aria-hidden="true" size={15} />
+              {copy.copyText}
+            </button>
+            <button
+              className="lc-drawer__action lc-drawer__action--ai"
+              disabled={!signedIn || ai.status === "loading"}
+              onClick={() => {
+                setAi({ status: "loading" });
+                void requestAiReading(highlight.text, locale, (text) => setAi({ status: "streaming", text }))
+                  .then((explanation) => setAi({ status: "ready", explanation }))
+                  .catch((error) => setAi({
+                    status: "error",
+                    message: error instanceof Error ? error.message : String(error),
+                  }));
+              }}
+              title={signedIn ? copy.aiReading : copy.aiSignInRequired}
+              type="button"
+            >
+              <SparkleIcon aria-hidden="true" size={15} weight="fill" />
+              {copy.aiReading}
+            </button>
           </div>
 
           {ai.status !== "idle" ? (
@@ -929,23 +1127,15 @@ function DetailDrawer({
             onClick={() => void handleDelete()}
             type="button"
           >
-            <TrashIcon aria-hidden="true" size={16} />
+            <TrashIcon aria-hidden="true" size={15} />
             {deleteState === "confirm"
               ? copy.confirmDelete
               : deleteState === "deleting"
                 ? copy.deleting
                 : copy.delete}
           </button>
-          <div className="lc-drawer__nav">
-            <button aria-label={copy.previous} disabled={!onPrevious} onClick={onPrevious} type="button">
-              <CaretLeftIcon aria-hidden="true" size={16} weight="bold" />
-            </button>
-            <button aria-label={copy.next} disabled={!onNext} onClick={onNext} type="button">
-              <CaretRightIcon aria-hidden="true" size={16} weight="bold" />
-            </button>
-          </div>
+          {deleteState === "failed" ? <p className="lc-drawer__error" role="alert">{copy.deleteFailed}</p> : null}
         </footer>
-        {deleteState === "failed" ? <p className="lc-drawer__error" role="alert">{copy.deleteFailed}</p> : null}
       </aside>
     </>
   );
@@ -1067,6 +1257,18 @@ function NoteSection({
           <textarea
             autoFocus
             onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setEditing(false);
+                setFailed(false);
+              }
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                event.preventDefault();
+                void save();
+              }
+            }}
             placeholder={copy.notePlaceholder}
             value={draft}
           />
@@ -1107,27 +1309,34 @@ function TagSection({
 }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function add(): Promise<void> {
     const next = parseTags(`${tags.join(",")},${draft}`);
+    if (next.length > MAX_HIGHLIGHT_TAGS) {
+      setErrorMessage(copy.tooManyTags(MAX_HIGHLIGHT_TAGS));
+      return;
+    }
     setAdding(false);
     setDraft("");
-    if (next.join("\u0000") === tags.join("\u0000")) return;
+    if (next.join("\u0000") === tags.join("\u0000")) {
+      setErrorMessage(null);
+      return;
+    }
     try {
-      setFailed(false);
+      setErrorMessage(null);
       await onSave(next);
     } catch {
-      setFailed(true);
+      setErrorMessage(copy.saveFailed);
     }
   }
 
   async function remove(tag: string): Promise<void> {
     try {
-      setFailed(false);
+      setErrorMessage(null);
       await onSave(tags.filter((value) => value !== tag));
     } catch {
-      setFailed(true);
+      setErrorMessage(copy.saveFailed);
     }
   }
 
@@ -1152,9 +1361,15 @@ function TagSection({
               onBlur={() => void add()}
               onChange={(event) => setDraft(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") void add();
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void add();
+                }
                 if (event.key === "Escape") {
+                  event.preventDefault();
                   setDraft("");
+                  setErrorMessage(null);
                   setAdding(false);
                 }
               }}
@@ -1169,7 +1384,7 @@ function TagSection({
           )}
         </li>
       </ul>
-      {failed ? <p className="lc-drawer__error" role="alert">{copy.saveFailed}</p> : null}
+      {errorMessage ? <p className="lc-drawer__error" role="alert">{errorMessage}</p> : null}
     </section>
   );
 }
@@ -1248,6 +1463,7 @@ function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, close: ()
       if (!ref.current?.contains(event.target as Node)) close();
     };
     const handleKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") close();
     };
     document.addEventListener("pointerdown", handlePointer);
@@ -1274,7 +1490,7 @@ function buildSections(
       if (section) section.items.push(item);
       else byPage.set(item.page.id, {
         key: `page:${item.page.id}`,
-        title: item.page.title || copy.untitledPage,
+        title: formatPageTitle(item.page, copy.untitledPage),
         page: item.page,
         items: [item],
       });
@@ -1345,12 +1561,22 @@ function accentStyle(color: HighlightColor): CSSProperties {
   return { "--liucai-accent": HIGHLIGHT_ACCENT[color] } as CSSProperties;
 }
 
+function formatPageTitle(page: PageRecord, fallback: string): string {
+  const trimmed = page.title.trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
 function readLayout(): Layout {
   return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid";
 }
 
 function readSidebarCollapsed(): boolean {
   return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "collapsed";
+}
+
+function readCachedTheme(): PopupTheme | null {
+  const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+  return stored === "daylight" || stored === "paper" ? stored : null;
 }
 
 async function loadLibrary(): Promise<LoadState> {
@@ -1459,5 +1685,11 @@ function formatDateTime(value: string, locale: ResolvedLocale): string {
   return new Date(value).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 }
 
+const initialCachedTheme = readCachedTheme();
+if (initialCachedTheme) {
+  document.documentElement.dataset.theme = initialCachedTheme;
+} else {
+  document.documentElement.dataset.themePending = "true";
+}
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<HighlightsApp />);

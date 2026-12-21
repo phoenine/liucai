@@ -23,7 +23,7 @@ import {
   type DeleteState,
 } from "./sidebarActionState";
 import { HIGHLIGHT_ACCENT } from "./highlightTooltip";
-import { parseTags } from "./tags";
+import { MAX_HIGHLIGHT_TAGS, parseTags } from "./tags";
 import type { HighlightColor, HighlightRecord } from "../shared/types";
 
 const COLORS: Array<{ color: HighlightColor; value: string }> = [
@@ -597,6 +597,7 @@ export function EditorPopover(props: {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "failed">("idle");
 
   const tags = parseTags(tagText);
+  const tooManyTags = tags.length > MAX_HIGHLIGHT_TAGS;
   const dirty = note !== props.record.note
     || tags.join("\u0000") !== props.record.tags.join("\u0000");
 
@@ -607,6 +608,7 @@ export function EditorPopover(props: {
   useEffect(() => () => props.onDirtyChange?.(false), []);
 
   const save = (): void => {
+    if (tooManyTags) return;
     setSaveStatus("saving");
     void Promise.resolve(props.onSave(props.record.id, note, tags))
       .then(() => setSaveStatus("idle"))
@@ -651,11 +653,13 @@ export function EditorPopover(props: {
         <button data-action="cancel" onClick={props.onCancel} disabled={saveStatus === "saving"}>
           {props.copy.cancel}
         </button>
-        <button data-action="save" onClick={save} disabled={saveStatus === "saving"}>
+        <button data-action="save" onClick={save} disabled={saveStatus === "saving" || tooManyTags}>
           {saveStatus === "saving" ? props.copy.saving : props.copy.save}
         </button>
       </div>
-      {saveStatus === "failed" ? (
+      {tooManyTags ? (
+        <p className="liucai-popover-error" role="alert">{props.copy.tooManyTags(MAX_HIGHLIGHT_TAGS)}</p>
+      ) : saveStatus === "failed" ? (
         <p className="liucai-popover-error" role="alert">{props.copy.saveFailed}</p>
       ) : null}
     </>

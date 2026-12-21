@@ -1,5 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { MAX_NOTE_LENGTH } from "../ai/aiNote";
+import { MAX_HIGHLIGHT_TAGS } from "../content/tags";
 import { generateUuid } from "../shared/id";
 import { isMaskSelector } from "../shared/messages";
 import type {
@@ -309,7 +310,7 @@ export async function getHighlight(
 
 export async function addHighlight(record: HighlightRecord, database: LiucaiDatabase = db): Promise<void> {
   const normalized = normalizeHighlightRecord(record);
-  assertNoteWithinLimit(normalized.note);
+  assertHighlightWithinLimits(normalized);
   await database.transaction("rw", database.highlights, database.outbox, async () => {
     await database.highlights.add(normalized);
     await enqueueSnapshot("highlight", normalized, database);
@@ -318,7 +319,7 @@ export async function addHighlight(record: HighlightRecord, database: LiucaiData
 
 export async function putHighlight(record: HighlightRecord, database: LiucaiDatabase = db): Promise<void> {
   const normalized = normalizeHighlightRecord(record);
-  assertNoteWithinLimit(normalized.note);
+  assertHighlightWithinLimits(normalized);
   await database.transaction("rw", database.highlights, database.outbox, async () => {
     await database.highlights.put(normalized);
     await enqueueSnapshot("highlight", normalized, database);
@@ -596,8 +597,9 @@ function cursorKey(userId: string, stream: SyncStream = "library"): string {
   return stream === "masks" ? `masks:cursor:${userId}` : `cursor:${userId}`;
 }
 
-function assertNoteWithinLimit(note: string): void {
-  if (note.length > MAX_NOTE_LENGTH) throw new Error("NOTE_TOO_LONG");
+function assertHighlightWithinLimits(record: Pick<HighlightRecord, "note" | "tags">): void {
+  if (record.note.length > MAX_NOTE_LENGTH) throw new Error("NOTE_TOO_LONG");
+  if (record.tags.length > MAX_HIGHLIGHT_TAGS) throw new Error("TOO_MANY_TAGS");
 }
 
 async function enqueueSnapshot(
@@ -605,6 +607,9 @@ async function enqueueSnapshot(
   payload: SyncPayload,
   database: LiucaiDatabase,
 ): Promise<void> {
+  // Replace stale pending mutations for the same entity so fixed edits or deletes never stay
+  // blocked behind an earlier invalid snapshot in the outbox.
+  await database.outbox.where("[entityType+entityId]").equals([entityType, payload.id]).delete();
   await database.outbox.add({
     mutationId: generateUuid(),
     entityType,

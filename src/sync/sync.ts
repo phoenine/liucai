@@ -18,6 +18,7 @@ import {
   RECALL_SYNC_STORAGE_KEY,
   type SyncStatus,
 } from "../shared/messages";
+import { runBatchWithIsolation } from "./batchIsolation";
 import { getSupabaseClient } from "./supabaseClient";
 import { parseMaskBatchResult, parseSyncBatchResult, toRemoteMutations } from "./syncProtocol";
 import type { SyncStream } from "../shared/types";
@@ -167,35 +168,67 @@ async function runSync(force: boolean): Promise<void> {
   const syncStream = async (stream: SyncStream) => {
     const masks = stream === "masks";
     let lastBatchIds: string[] = [];
+    const failedInRun = new Set<string>();
+    let firstRejectedMessage: string | null = null;
+    let pullMore = true;
     try {
       for (let round = 0; round < 20; round += 1) {
         if (!isActiveLocalDatabase(database, user.id)) return;
-        const batch = await getOutboxBatch(100, force ? IGNORE_BACKOFF : new Date(), database, stream);
+        const candidates = await getOutboxBatch(100, force ? IGNORE_BACKOFF : new Date(), database, stream);
+        const batch = candidates.filter((mutation) => !failedInRun.has(mutation.mutationId));
         lastBatchIds = batch.map((mutation) => mutation.mutationId);
-        const cursor = await getSyncCursor(user.id, database, stream);
-        const { data: response, error } = await client.rpc(masks ? "apply_recall_mask_batch" : "apply_sync_batch", {
-          ...(masks ? { p_expected_user_id: user.id } : {}),
-          p_mutations: toRemoteMutations(batch),
-          p_after_sequence: cursor,
-          p_batch_limit: 500,
-        });
-        if (error) throw new Error(error.message);
+        if (batch.length === 0 && !pullMore) {
+          if (firstRejectedMessage) throw new Error(firstRejectedMessage);
+          return;
+        }
 
-        const result = masks ? parseMaskBatchResult(response, cursor, lastBatchIds) : parseSyncBatchResult(response);
+        let attemptCursor = 0;
+        const outcome = await runBatchWithIsolation({
+          batch,
+          sendBatch: async (mutations) => {
+            attemptCursor = await getSyncCursor(user.id, database, stream);
+            return client.rpc(masks ? "apply_recall_mask_batch" : "apply_sync_batch", {
+              ...(masks ? { p_expected_user_id: user.id } : {}),
+              p_mutations: toRemoteMutations(mutations),
+              p_after_sequence: attemptCursor,
+              p_batch_limit: 500,
+            });
+          },
+          parseResult: (response, batchIds) => (
+            masks ? parseMaskBatchResult(response, attemptCursor, batchIds) : parseSyncBatchResult(response)
+          ),
+          onCommitted: async (result) => {
+            if (!isActiveLocalDatabase(database, user.id)) return;
+            if (masks) await applySyncBatch(user.id, result, database, stream);
+            else await applySyncBatch(user.id, result, database);
+          },
+          onRejectedMutation: async (mutation, message) => {
+            failedInRun.add(mutation.mutationId);
+            firstRejectedMessage ??= message;
+            await recordSyncFailure([mutation.mutationId], message, database);
+          },
+        });
         if (!isActiveLocalDatabase(database, user.id)) return;
-        if (masks) await applySyncBatch(user.id, result, database, stream);
-        else await applySyncBatch(user.id, result, database);
-        if (result.changes.length > 0) {
+        if (outcome.committedCount > 0) {
           const key = masks ? RECALL_SYNC_STORAGE_KEY : "liucai.sync.changedAt";
           await chrome.storage.local.set({ [key]: Date.now() });
         }
-        if (!result.hasMore && batch.length === 0) return;
+        pullMore = outcome.hasMore;
+        if (!pullMore && batch.length === 0) {
+          if (firstRejectedMessage) throw new Error(firstRejectedMessage);
+          return;
+        }
+        if (!pullMore && outcome.rejectedMessages.length === batch.length) {
+          throw new Error(firstRejectedMessage ?? outcome.rejectedMessages[0]);
+        }
       }
+      if (firstRejectedMessage) throw new Error(firstRejectedMessage);
       // The round cap bounds a single wake-up. Work is still pending, so schedule a prompt follow-up
       // rather than stalling quietly until the next regular interval.
       chrome.alarms.create(ALARM_NAME, { when: Date.now() + 1_000, periodInMinutes: 5 });
     } catch (error) {
       const message = masks ? "回忆遮罩同步失败，请稍后重试。" : error instanceof Error ? error.message : String(error);
+      lastBatchIds = lastBatchIds.filter((id) => !failedInRun.has(id));
       if (lastBatchIds.length > 0) await recordSyncFailure(lastBatchIds, message, database);
       throw new Error(message);
     }

@@ -57,12 +57,12 @@ interface PopupHelpAction {
 export interface PopupCopy {
   emptyPage: string;
   emptyHint: string;
-  restoreHint: string;
   recallOffDescription: string;
   localOnly: string;
   today: string;
   settings: string;
   viewAllHighlights: string;
+  librarySubtitle: string;
   openLibrary: string;
   currentPage: string;
   cloudSync: string;
@@ -89,10 +89,14 @@ export interface PopupCopy {
   updating: string;
   restoreSite: string;
   disableSite: string;
-  siteEnabledTitle: string;
-  siteDisabledTitle: string;
-  clickToDisable: string;
-  clickToEnable: string;
+  siteStatusOn: string;
+  siteStatusOff: string;
+  siteSwitchLabel: (hostname: string) => string;
+  siteDisabledBannerTitle: string;
+  siteDisabledEmptyHint: string;
+  siteDisabledWithMarksHint: (count: number) => string;
+  siteDisabledMasksUnavailableHint: string;
+  siteDisabledHighlightsOnlyHint: (count: number) => string;
   recallMode: string;
   recallModeDescription: string;
   recallModeUpdateFailed: string;
@@ -107,7 +111,6 @@ export interface PopupCopy {
   hideDetails: string;
   signInPrompt: string;
   readingPage: string;
-  siteDisabled: string;
   statHighlights: string;
   statNotes: string;
   statTags: string;
@@ -201,6 +204,7 @@ export interface HighlightsCopy {
   addTag: string;
   tagPlaceholder: string;
   removeTag: string;
+  tooManyTags: (limit: number) => string;
   source: string;
   createdAt: (date: string) => string;
   updatedAt: (date: string) => string;
@@ -249,6 +253,7 @@ export interface ContentCopy {
   save: string;
   saving: string;
   saveFailed: string;
+  tooManyTags: (limit: number) => string;
   aiLoading: string;
   aiTitle: string;
   aiExample: string;
@@ -393,13 +398,13 @@ const OPTIONS_COPY: Record<ResolvedLocale, OptionsCopy> = {
 const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
   "zh-CN": {
     emptyPage: "本页还没有标记",
-    emptyHint: "选中文字，添加高亮、批注或暗记",
-    restoreHint: "开启下方本站开关后，即可添加标记",
+    emptyHint: "划选页面文字即可高亮、批注或暗记",
     recallOffDescription: "所有网站 · 显示原文",
     localOnly: "仅保存在本机",
     today: "今天",
     settings: "设置",
     viewAllHighlights: "查看全部划线",
+    librarySubtitle: "在知识库浏览、检索与导出",
     openLibrary: "打开知识库",
     currentPage: "当前页面",
     cloudSync: "云同步",
@@ -427,12 +432,16 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     feedback: "反馈问题",
     feedbackHint: "将在 GitHub 打开反馈页面",
     updating: "正在更新……",
-    restoreSite: "在此网站恢复划线",
-    disableSite: "在此网站禁用划线",
-    siteEnabledTitle: "在本站启用划线",
-    siteDisabledTitle: "本站划线已禁用",
-    clickToDisable: "点击禁用",
-    clickToEnable: "点击启用",
+    restoreSite: "在此网站开启划线",
+    disableSite: "在此网站停用划线",
+    siteStatusOn: "已开启",
+    siteStatusOff: "已停用",
+    siteSwitchLabel: (hostname) => `在 ${hostname} 启用划线`,
+    siteDisabledBannerTitle: "当前网站已停用划线",
+    siteDisabledEmptyHint: "划词工具栏已隐藏，开启右上角开关即可恢复",
+    siteDisabledWithMarksHint: (count) => `本页已有 ${count} 条标记，开启右上角开关后恢复显示`,
+    siteDisabledMasksUnavailableHint: "划词工具栏已隐藏（暗记数量暂不可用），开启右上角开关即可恢复",
+    siteDisabledHighlightsOnlyHint: (count) => `本页已有 ${count} 条高亮（暗记数量暂不可用），开启右上角开关后恢复显示`,
     recallMode: "回忆模式",
     recallModeDescription: "所有网站 · 遮住暗记内容",
     recallModeUpdateFailed: "回忆模式更新失败。",
@@ -447,7 +456,6 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     hideDetails: "收起",
     signInPrompt: "仅保存在本机 · 点击登录云端同步",
     readingPage: "正在读取当前页状态……",
-    siteDisabled: "划线已禁用",
     statHighlights: "高亮",
     statNotes: "批注",
     statTags: "标签",
@@ -461,13 +469,13 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
   },
   en: {
     emptyPage: "No marks on this page",
-    emptyHint: "Select text to highlight, annotate or mask it.",
-    restoreHint: "Turn on the site switch below to add marks.",
+    emptyHint: "Select text on this page to highlight, annotate, or mask.",
     recallOffDescription: "All sites · Show original text",
     localOnly: "Saved locally",
     today: "Today",
     settings: "Settings",
     viewAllHighlights: "View all highlights",
+    librarySubtitle: "Browse, search, and export",
     openLibrary: "Open library",
     currentPage: "Current page",
     cloudSync: "Cloud sync",
@@ -502,11 +510,15 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     feedbackHint: "Opens the feedback form on GitHub.",
     updating: "Updating…",
     restoreSite: "Enable highlights on this site",
-    disableSite: "Disable highlights on this site",
-    siteEnabledTitle: "Enable on this site",
-    siteDisabledTitle: "Disabled on this site",
-    clickToDisable: "Click to disable",
-    clickToEnable: "Click to enable",
+    disableSite: "Pause highlights on this site",
+    siteStatusOn: "Enabled",
+    siteStatusOff: "Paused",
+    siteSwitchLabel: (hostname) => `Enable highlights on ${hostname}`,
+    siteDisabledBannerTitle: "Highlighting paused on this site",
+    siteDisabledEmptyHint: "Selection toolbar is hidden. Turn on the switch above to resume.",
+    siteDisabledWithMarksHint: (count) => `${count} ${count === 1 ? "mark" : "marks"} saved on this page. Turn on the switch above to show ${count === 1 ? "it" : "them"}.`,
+    siteDisabledMasksUnavailableHint: "Selection toolbar is hidden (mask count unavailable). Turn on the switch above to resume.",
+    siteDisabledHighlightsOnlyHint: (count) => `${count} ${count === 1 ? "highlight" : "highlights"} saved on this page (mask count unavailable). Turn on the switch above to show ${count === 1 ? "it" : "them"}.`,
     recallMode: "Recall mode",
     recallModeDescription: "All sites · Hide masked text",
     recallModeUpdateFailed: "Could not update recall mode.",
@@ -521,7 +533,6 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     hideDetails: "Hide",
     signInPrompt: "Saved locally · Sign in to sync",
     readingPage: "Reading the current page…",
-    siteDisabled: "Highlights off",
     statHighlights: "Highlights",
     statNotes: "Notes",
     statTags: "Tags",
@@ -618,6 +629,7 @@ const HIGHLIGHTS_COPY: Record<ResolvedLocale, HighlightsCopy> = {
     addTag: "添加标签",
     tagPlaceholder: "输入标签",
     removeTag: "移除标签",
+    tooManyTags: (limit) => `最多添加 ${limit} 个标签`,
     source: "来源",
     createdAt: (date) => `创建于 ${date}`,
     updatedAt: (date) => `更新于 ${date}`,
@@ -704,6 +716,7 @@ const HIGHLIGHTS_COPY: Record<ResolvedLocale, HighlightsCopy> = {
     addTag: "Add tag",
     tagPlaceholder: "Enter a tag",
     removeTag: "Remove tag",
+    tooManyTags: (limit) => `You can add up to ${limit} tags.`,
     source: "Source",
     createdAt: (date) => `Created ${date}`,
     updatedAt: (date) => `Updated ${date}`,
@@ -757,6 +770,7 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
     save: "保存",
     saving: "保存中…",
     saveFailed: "保存失败，请重试",
+    tooManyTags: (limit) => `最多添加 ${limit} 个标签`,
     aiLoading: "正在理解这段内容…",
     aiTitle: "AI 轻解释",
     aiExample: "举个栗子🌰",
@@ -820,6 +834,7 @@ const CONTENT_COPY: Record<ResolvedLocale, ContentCopy> = {
     save: "Save",
     saving: "Saving…",
     saveFailed: "Could not save. Try again.",
+    tooManyTags: (limit) => `You can add up to ${limit} tags.`,
     aiLoading: "Understanding this selection…",
     aiTitle: "Quick AI explanation",
     aiExample: "Example",

@@ -201,6 +201,10 @@ test("writes highlight snapshots and tombstones to the outbox", async () => {
 
   const highlight = createHighlight(page.id);
   await storage.addHighlight(highlight);
+  const afterAdd = await storage.db.outbox.toArray();
+  assert.equal(afterAdd.length, 1);
+  assert.equal(afterAdd[0].operation, "upsert");
+
   await storage.putHighlight({
     ...highlight,
     deletedAt: "2026-09-09T00:01:00.000Z",
@@ -208,8 +212,9 @@ test("writes highlight snapshots and tombstones to the outbox", async () => {
   });
 
   const mutations = await storage.db.outbox.toArray();
-  assert.equal(mutations.length, 2);
-  assert.deepEqual(mutations.map((mutation) => mutation.operation).sort(), ["delete", "upsert"]);
+  assert.equal(mutations.length, 1);
+  assert.equal(mutations[0].operation, "delete");
+  assert.notEqual(mutations[0].mutationId, afterAdd[0].mutationId);
   assert.equal((await storage.getHighlight(highlight.id))?.deletedAt, "2026-09-09T00:01:00.000Z");
 });
 
@@ -440,6 +445,48 @@ test("rejects an oversized note instead of silently truncating it", async () => 
   );
   assert.equal(await storage.db.highlights.count(), 0);
   assert.equal((await storage.db.outbox.toArray()).filter((item) => item.entityType === "highlight").length, 0);
+});
+
+test("rejects highlights with more than 100 tags and replaces stale invalid outbox entries on fix", async () => {
+  const page = await storage.upsertPage(
+    "https://example.com/tags",
+    "https://example.com/tags",
+    "Tags",
+  );
+  const tooMany = Array.from({ length: 101 }, (_, index) => `tag-${index}`);
+  const valid = tooMany.slice(0, 100);
+  const highlight = createHighlight(page.id);
+
+  await assert.rejects(
+    storage.addHighlight({ ...highlight, tags: tooMany }),
+    /TOO_MANY_TAGS/,
+  );
+  assert.equal(await storage.db.highlights.count(), 0);
+
+  // Simulate a legacy 101-tag mutation already waiting in the outbox from an older build.
+  await storage.db.highlights.add({ ...highlight, tags: tooMany });
+  await storage.db.outbox.add({
+    mutationId: "legacy-invalid-mutation",
+    entityType: "highlight",
+    entityId: highlight.id,
+    operation: "upsert",
+    payload: { ...highlight, tags: tooMany },
+    createdAt: "2026-09-09T00:00:00.000Z",
+    retryCount: 2,
+    lastError: "highlight tags exceed 100 items",
+  });
+
+  await assert.rejects(
+    storage.putHighlight({ ...highlight, tags: tooMany }),
+    /TOO_MANY_TAGS/,
+  );
+
+  await storage.putHighlight({ ...highlight, tags: valid });
+  const pending = (await storage.db.outbox.toArray()).filter((item) => item.entityId === highlight.id);
+  assert.equal(pending.length, 1);
+  assert.notEqual(pending[0].mutationId, "legacy-invalid-mutation");
+  assert.equal((pending[0].payload as HighlightRecord).tags.length, 100);
+  assert.equal(pending[0].retryCount, 0);
 });
 
 test("stops retrying a mutation that keeps failing so it cannot freeze the queue", async () => {

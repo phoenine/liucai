@@ -1,7 +1,7 @@
 import {
-  ArrowRightIcon,
   ArrowUpRightIcon,
   ArrowsClockwiseIcon,
+  BookOpenTextIcon,
   CaretLeftIcon,
   CaretRightIcon,
   ChatCircleDotsIcon,
@@ -11,7 +11,6 @@ import {
   GlobeIcon,
   HighlighterIcon,
   InfoIcon,
-  ListBulletsIcon,
   ProhibitIcon,
   QuestionIcon,
   TagIcon,
@@ -42,6 +41,18 @@ import {
   normalizePreferences,
   PREFERENCES_STORAGE_KEY,
 } from "./shared/preferences";
+import {
+  applySyncStatus,
+  canExpandSyncPanel,
+  INITIAL_SYNC_PANEL_STATE,
+  isSyncPanelExpanded,
+  toggleSyncPanel,
+  type SyncPanelState,
+} from "./popupSyncState";
+import {
+  resolvePageCardPresentation,
+  type DisabledSummary,
+} from "./popupPageState";
 import "./popup.css";
 
 const HELP_URL = "https://github.com/phoenine/liucai/issues/new";
@@ -59,11 +70,11 @@ function PopupApp() {
   const [recallEnabled, setRecallEnabled] = useState(true);
   const [recallUpdating, setRecallUpdating] = useState(false);
   const [recallError, setRecallError] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [syncPanel, setSyncPanel] = useState<SyncPanelState>(INITIAL_SYNC_PANEL_STATE);
+  const syncStatus = syncPanel.status;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [syncExpanded, setSyncExpanded] = useState(false);
   const [showRawSyncError, setShowRawSyncError] = useState(false);
   const [authAction, setAuthAction] = useState<"auth" | "LIUCAI_SYNC_SIGN_OUT" | "LIUCAI_SYNC_RETRY" | null>(null);
   const authBusy = authAction !== null;
@@ -87,7 +98,7 @@ function PopupApp() {
         const loadedCopy = getPopupCopy(resolveInterfaceLocale(loaded.general.interfaceLanguage));
         void loadCurrentPageStatus(loadedCopy).then(setState);
         void sendSyncRequest({ type: "LIUCAI_SYNC_GET_STATUS" }, loadedCopy.syncUnavailable)
-          .then(setSyncStatus)
+          .then((next) => setSyncPanel((current) => applySyncStatus(current, next)))
           .catch((error) => setAuthNotice(error instanceof Error ? error.message : String(error)));
       });
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
@@ -162,10 +173,9 @@ function PopupApp() {
         email,
         password,
       }, copy.syncUnavailable);
-      setSyncStatus(next);
+      setSyncPanel((current) => applySyncStatus(current, next));
       setPassword("");
       if (next.signedIn) {
-        setSyncExpanded(false);
         setShowRawSyncError(false);
       }
       if (action === "sign-up" && !next.signedIn) {
@@ -184,9 +194,8 @@ function PopupApp() {
     setAuthNotice(null);
     try {
       const next = await sendSyncRequest({ type }, copy.syncUnavailable);
-      setSyncStatus(next);
+      setSyncPanel((current) => applySyncStatus(current, next));
       if (!next.signedIn) {
-        setSyncExpanded(false);
         setShowRawSyncError(false);
       }
     } catch (error) {
@@ -217,14 +226,20 @@ function PopupApp() {
     return <PopupHelp copy={copy} onBack={() => setHelpOpen(false)} popupTheme={popupTheme} />;
   }
 
-  const canExpand = !!syncStatus && (syncStatus.signedIn || syncStatus.configured !== false);
+  const canExpand = canExpandSyncPanel(syncStatus);
+  const syncExpanded = isSyncPanelExpanded(syncPanel);
+  const authSyncExpanded = syncExpanded && !syncStatus?.signedIn;
   const rawSyncError = authNotice ?? syncStatus?.error ?? null;
   const syncTone = syncStatus?.signedIn
     ? (rawSyncError ? "error" : "ok")
     : (rawSyncError ? "error" : "local");
 
   return (
-    <main className="lc-popup" data-theme={popupTheme}>
+    <main
+      className="lc-popup"
+      data-sync-expanded={authSyncExpanded ? "auth" : undefined}
+      data-theme={popupTheme}
+    >
       <header className="lc-popup__header">
         <div className="lc-popup__brand">
           <img alt="" aria-hidden="true" className="lc-popup__logo" src="icon128.png" />
@@ -243,8 +258,18 @@ function PopupApp() {
       </header>
 
       <div className="lc-popup__body">
-        <section aria-label={copy.currentPage} className="lc-popup__card lc-popup__status">
-          {renderStatus(state, copy)}
+        <section
+          aria-label={copy.currentPage}
+          className="lc-popup__card lc-popup__status"
+          data-disabled={siteDisabled ? "true" : undefined}
+        >
+          <CurrentPageCard
+            actionError={actionError}
+            copy={copy}
+            onToggleSite={() => void toggleCurrentSite()}
+            state={state}
+            updating={updating}
+          />
         </section>
 
         <button
@@ -252,13 +277,16 @@ function PopupApp() {
           onClick={() => void openHighlights()}
           type="button"
         >
-          <span className="lc-popup__library-label">
-            <ListBulletsIcon aria-hidden="true" size={16} weight="regular" />
-            <span>{copy.viewAllHighlights}</span>
+          <span className="lc-popup__tile lc-popup__tile--library">
+            <BookOpenTextIcon aria-hidden="true" size={16} weight="regular" />
+          </span>
+          <span className="lc-popup__library-copy">
+            <span className="lc-popup__library-title">{copy.viewAllHighlights}</span>
+            <span className="lc-popup__library-subtitle">{copy.librarySubtitle}</span>
           </span>
           <span className="lc-popup__library-meta">
             <span>{copy.openLibrary}</span>
-            <ArrowRightIcon aria-hidden="true" size={14} weight="regular" />
+            <ArrowUpRightIcon aria-hidden="true" size={13} weight="regular" />
           </span>
         </button>
 
@@ -292,7 +320,7 @@ function PopupApp() {
               aria-expanded={syncExpanded}
               aria-controls="sync-details"
               disabled={!canExpand}
-              onClick={() => setSyncExpanded(!syncExpanded)}
+              onClick={() => setSyncPanel((current) => toggleSyncPanel(current))}
             >
               <span className="lc-popup__tile lc-popup__tile--sync" data-state={syncTone}>
                 <CloudIcon aria-hidden="true" size={16} />
@@ -333,7 +361,7 @@ function PopupApp() {
                   aria-hidden="true"
                   className="lc-popup__chevron-btn"
                   data-expanded={syncExpanded ? "true" : undefined}
-                  onClick={() => setSyncExpanded(!syncExpanded)}
+                  onClick={() => setSyncPanel((current) => toggleSyncPanel(current))}
                   tabIndex={-1}
                   type="button"
                 >
@@ -411,40 +439,6 @@ function PopupApp() {
             <p className="lc-popup__action-error" role="alert">{authNotice}</p>
           ) : null}
         </section>
-
-        {page?.hostname ? (
-          <>
-            <button
-              aria-checked={!siteDisabled}
-              className="lc-popup__site-button"
-              data-disabled={siteDisabled ? "true" : undefined}
-              disabled={updating}
-              onClick={() => void toggleCurrentSite()}
-              role="switch"
-              type="button"
-            >
-              <span className="lc-popup__tile lc-popup__tile--site" data-disabled={siteDisabled ? "true" : undefined}>
-                {siteDisabled
-                  ? <ProhibitIcon aria-hidden="true" size={16} />
-                  : <HighlighterIcon aria-hidden="true" size={16} />}
-              </span>
-              <span className="lc-popup__row-body">
-                <span className="lc-popup__row-title">
-                  {updating ? copy.updating : siteDisabled ? copy.siteDisabledTitle : copy.siteEnabledTitle}
-                </span>
-                <span className="lc-popup__muted">
-                  {page.hostname} · {siteDisabled ? copy.clickToEnable : copy.clickToDisable}
-                </span>
-              </span>
-              <span
-                aria-hidden="true"
-                className="lc-popup__switch-track lc-popup__switch-track--site"
-                data-checked={!siteDisabled ? "true" : undefined}
-              />
-            </button>
-            {actionError ? <p className="lc-popup__action-error" role="alert">{actionError}</p> : null}
-          </>
-        ) : null}
       </div>
 
       <footer className="lc-popup__footer">
@@ -585,7 +579,19 @@ async function sendSyncRequest(request: SyncRequest, fallbackError: string): Pro
   return response.data;
 }
 
-function renderStatus(state: LoadState, copy: PopupCopy) {
+function CurrentPageCard({
+  actionError,
+  copy,
+  onToggleSite,
+  state,
+  updating,
+}: {
+  actionError: string | null;
+  copy: PopupCopy;
+  onToggleSite: () => void;
+  state: LoadState;
+  updating: boolean;
+}) {
   if (state.status === "loading") {
     return <p className="lc-popup__status-message">{copy.readingPage}</p>;
   }
@@ -594,22 +600,93 @@ function renderStatus(state: LoadState, copy: PopupCopy) {
     return <p className="lc-popup__status-message">{state.message}</p>;
   }
 
+  const { page } = state;
+
   return (
     <>
       <div className="lc-popup__page-top">
-        <div className="lc-popup__domain">
-          <GlobeIcon aria-hidden="true" size={13} />
-          <span title={state.page.hostname}>{state.page.hostname}</span>
-          {state.page.disabled ? <span className="lc-popup__disabled-note">{copy.siteDisabled}</span> : null}
+        <div className="lc-popup__page-meta">
+          <div className="lc-popup__domain">
+            <GlobeIcon aria-hidden="true" size={13} />
+            <span className="lc-popup__hostname" title={page.hostname}>{page.hostname}</span>
+          </div>
+          {page.title ? <h2 className="lc-popup__title" title={page.title}>{page.title}</h2> : null}
         </div>
-        {state.page.title ? <h2 className="lc-popup__title" title={state.page.title}>{state.page.title}</h2> : null}
+        {page.hostname ? (
+          <button
+            aria-busy={updating || undefined}
+            aria-checked={!page.disabled}
+            aria-label={copy.siteSwitchLabel(page.hostname)}
+            className="lc-popup__site-toggle"
+            data-checked={!page.disabled ? "true" : undefined}
+            disabled={updating}
+            onClick={onToggleSite}
+            role="switch"
+            title={page.disabled ? copy.restoreSite : copy.disableSite}
+            type="button"
+          >
+            <span aria-hidden="true" className="lc-popup__site-dot" />
+            <span className="lc-popup__site-label">
+              {page.disabled ? copy.siteStatusOff : copy.siteStatusOn}
+            </span>
+            <span
+              aria-hidden="true"
+              className="lc-popup__switch-track lc-popup__switch-track--site"
+              data-checked={!page.disabled ? "true" : undefined}
+            />
+          </button>
+        ) : null}
       </div>
-      <PageStats copy={copy} page={state.page} />
+      <PageBody copy={copy} page={page} />
+      {actionError ? <p className="lc-popup__action-error" role="alert">{actionError}</p> : null}
     </>
   );
 }
 
-function PageStats({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
+function formatDisabledHint(summary: DisabledSummary, copy: PopupCopy): string {
+  switch (summary.kind) {
+    case "exact":
+      return copy.siteDisabledWithMarksHint(summary.totalMarks);
+    case "masks-unavailable":
+      return summary.highlightCount > 0
+        ? copy.siteDisabledHighlightsOnlyHint(summary.highlightCount)
+        : copy.siteDisabledMasksUnavailableHint;
+    case "empty":
+      return copy.siteDisabledEmptyHint;
+  }
+}
+
+function PageBody({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
+  const presentation = resolvePageCardPresentation(page);
+
+  if (presentation.mode === "disabled") {
+    return (
+      <div className="lc-popup__disabled-banner" role="status">
+        <span className="lc-popup__tile lc-popup__tile--disabled">
+          <ProhibitIcon aria-hidden="true" size={16} />
+        </span>
+        <div className="lc-popup__banner-copy">
+          <span className="lc-popup__banner-title">{copy.siteDisabledBannerTitle}</span>
+          <p>{formatDisabledHint(presentation.summary, copy)}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (presentation.mode === "empty") {
+    return (
+      <div className="lc-popup__empty">
+        <span className="lc-popup__tile">
+          <HighlighterIcon aria-hidden="true" size={16} />
+        </span>
+        <div className="lc-popup__banner-copy">
+          <span className="lc-popup__empty-title">{copy.emptyPage}</span>
+          <p>{copy.emptyHint}</p>
+        </div>
+      </div>
+    );
+  }
+
   const items = [
     { icon: HighlighterIcon, tone: "highlight", label: copy.statHighlights, value: page.highlightCount },
     { icon: ChatCircleDotsIcon, tone: "note", label: copy.statNotes, value: page.noteCount },
@@ -617,33 +694,22 @@ function PageStats({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
     { icon: EyeClosedIcon, tone: "mask", label: copy.statMasks, value: page.maskCount ?? "—" },
   ];
 
-  if (items.every(({ value }) => value === 0)) {
-    return (
-      <div className={`lc-popup__empty ${page.disabled ? "lc-popup__empty--disabled" : ""}`}>
-        <span className="lc-popup__tile">
-          {page.disabled ? <ProhibitIcon aria-hidden="true" size={16} /> : <HighlighterIcon aria-hidden="true" size={16} />}
-        </span>
-        <div>
-          <span className="lc-popup__empty-title">{copy.emptyPage}</span>
-          <p>{page.disabled ? copy.restoreHint : copy.emptyHint}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <ul aria-label={copy.currentPage} className="lc-popup__stats" data-disabled={page.disabled ? "true" : undefined}>
-      {items.map((item) => (
-        <li key={item.label}>
-          <span className="lc-popup__stat-value" data-muted={item.value === 0 || item.value === "—"}>
-            {item.value}
-          </span>
-          <span className="lc-popup__stat-label">
-            <item.icon aria-hidden="true" className={`lc-popup__stat-icon lc-popup__stat-icon--${item.tone}`} size={13} weight="regular" />
-            {item.label}
-          </span>
-        </li>
-      ))}
+    <ul aria-label={copy.currentPage} className="lc-popup__stats">
+      {items.map((item) => {
+        const isMuted = item.value === 0 || item.value === "—";
+        return (
+          <li data-active={!isMuted ? "true" : undefined} key={item.label}>
+            <span className="lc-popup__stat-value" data-muted={isMuted}>
+              {item.value}
+            </span>
+            <span className="lc-popup__stat-label">
+              <item.icon aria-hidden="true" className={`lc-popup__stat-icon lc-popup__stat-icon--${item.tone}`} size={13} weight="regular" />
+              {item.label}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -652,7 +718,12 @@ async function loadCurrentPageStatus(copy: PopupCopy): Promise<LoadState> {
   if (typeof chrome === "undefined" || !chrome.tabs?.query) {
     return { status: "unavailable", message: copy.scriptUnavailable };
   }
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let tab: chrome.tabs.Tab | undefined;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    return { status: "unavailable", message: copy.tabNotFound };
+  }
   if (!tab?.id) {
     return { status: "unavailable", message: copy.tabNotFound };
   }

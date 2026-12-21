@@ -93,33 +93,53 @@ export function rangeFromSelector(selector: HighlightSelector): Range | null {
   return rangeFromSelectorWithSnapshot(selector, getTextSnapshot());
 }
 
-function rangeFromSelectorWithSnapshot(selector: HighlightSelector, snapshot: DocumentTextSnapshot): Range | null {
-  let start = selector.start;
-  let end = selector.end;
-
-  if (snapshot.text.slice(start, end) !== selector.exact) {
-    const candidates = findAllOccurrences(snapshot.text, selector.exact);
-    const best = candidates
-      .map((candidateStart) => {
-        const candidateEnd = candidateStart + selector.exact.length;
-        const prefix = snapshot.text.slice(Math.max(0, candidateStart - selector.prefix.length), candidateStart);
-        const suffix = snapshot.text.slice(candidateEnd, candidateEnd + selector.suffix.length);
-        return {
-          start: candidateStart,
-          end: candidateEnd,
-          score: similarity(prefix, selector.prefix) + similarity(suffix, selector.suffix),
-        };
-      })
-      .sort((a, b) => b.score - a.score)[0];
-
-    if (!best || best.score < 0.2) {
-      return null;
-    }
-    start = best.start;
-    end = best.end;
+export function locateSelectorOffsets(
+  text: string,
+  selector: HighlightSelector,
+): { start: number; end: number } | null {
+  const { start, end, exact, prefix, suffix } = selector;
+  if (text.slice(start, end) === exact && contextMatchesAtOriginalOffset(text, selector)) {
+    return { start, end };
   }
 
-  return rangeFromOffsets(start, end, snapshot.entries);
+  const candidates = findAllOccurrences(text, exact)
+    .map((candidateStart) => {
+      const candidateEnd = candidateStart + exact.length;
+      const candidatePrefix = text.slice(Math.max(0, candidateStart - prefix.length), candidateStart);
+      const candidateSuffix = text.slice(candidateEnd, candidateEnd + suffix.length);
+      return {
+        start: candidateStart,
+        end: candidateEnd,
+        score: similarity(candidatePrefix, prefix) + similarity(candidateSuffix, suffix),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const best = candidates[0];
+  if (!best || best.score < 0.2) {
+    return null;
+  }
+  if (candidates.length > 1 && candidates[1].score === best.score) {
+    return null;
+  }
+  return { start: best.start, end: best.end };
+}
+
+function contextMatchesAtOriginalOffset(text: string, selector: HighlightSelector): boolean {
+  const { start, end, prefix, suffix } = selector;
+  if (!prefix && !suffix) return true;
+  const actualPrefix = text.slice(Math.max(0, start - prefix.length), start);
+  const actualSuffix = text.slice(end, end + suffix.length);
+  if (prefix && suffix) {
+    return similarity(actualPrefix, prefix) >= 0.8 || similarity(actualSuffix, suffix) >= 0.8;
+  }
+  if (prefix) return similarity(actualPrefix, prefix) >= 0.8;
+  return similarity(actualSuffix, suffix) >= 0.8;
+}
+
+function rangeFromSelectorWithSnapshot(selector: HighlightSelector, snapshot: DocumentTextSnapshot): Range | null {
+  const located = locateSelectorOffsets(snapshot.text, selector);
+  return located ? rangeFromOffsets(located.start, located.end, snapshot.entries) : null;
 }
 
 function rangeFromOffsets(start: number, end: number, entries: TextNodeEntry[]): Range | null {
