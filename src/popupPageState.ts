@@ -1,16 +1,22 @@
 import type { PageStatus } from "./shared/messages";
 
-export type PageCardMode = "disabled" | "empty" | "stats";
+export type DisabledSummary =
+  | { kind: "empty" }
+  | { kind: "exact"; totalMarks: number }
+  | { kind: "masks-unavailable"; highlightCount: number };
 
-export interface PageCardPresentation {
-  mode: PageCardMode;
-  totalMarks: number;
-}
+export type PageCardPresentation =
+  | { mode: "disabled"; summary: DisabledSummary }
+  | { mode: "empty"; totalMarks: 0 }
+  | { mode: "stats"; totalMarks: number | null };
 
 export function getPageTotalMarks(
   page: Pick<PageStatus, "highlightCount" | "maskCount">,
-): number {
-  return page.highlightCount + (page.maskCount ?? 0);
+): number | null {
+  if (page.maskCount === null) {
+    return null;
+  }
+  return page.highlightCount + page.maskCount;
 }
 
 export function isPageEmpty(
@@ -29,7 +35,16 @@ export function resolvePageCardPresentation(
 ): PageCardPresentation {
   const totalMarks = getPageTotalMarks(page);
   if (page.disabled) {
-    return { mode: "disabled", totalMarks };
+    if (totalMarks === null) {
+      return {
+        mode: "disabled",
+        summary: { kind: "masks-unavailable", highlightCount: page.highlightCount },
+      };
+    }
+    if (totalMarks > 0) {
+      return { mode: "disabled", summary: { kind: "exact", totalMarks } };
+    }
+    return { mode: "disabled", summary: { kind: "empty" } };
   }
   if (isPageEmpty(page)) {
     return { mode: "empty", totalMarks: 0 };

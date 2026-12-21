@@ -8,7 +8,7 @@ import {
 } from "../src/popupPageState.ts";
 import { getPopupCopy } from "../src/shared/localization.ts";
 
-test("derives page card mode and total marks across disabled, empty, and stats states", () => {
+test("derives page card mode and total marks across disabled, empty, stats, and unknown-mask states", () => {
   assert.deepEqual(
     resolvePageCardPresentation({
       disabled: true,
@@ -17,7 +17,7 @@ test("derives page card mode and total marks across disabled, empty, and stats s
       tagCount: 0,
       maskCount: 0,
     }),
-    { mode: "disabled", totalMarks: 0 },
+    { mode: "disabled", summary: { kind: "empty" } },
   );
 
   // Notes and tags belong to highlights and must not be double-counted in totalMarks.
@@ -29,7 +29,7 @@ test("derives page card mode and total marks across disabled, empty, and stats s
       tagCount: 4,
       maskCount: 1,
     }),
-    { mode: "disabled", totalMarks: 4 },
+    { mode: "disabled", summary: { kind: "exact", totalMarks: 4 } },
   );
 
   assert.deepEqual(
@@ -40,9 +40,10 @@ test("derives page card mode and total marks across disabled, empty, and stats s
       tagCount: 0,
       maskCount: 2,
     }),
-    { mode: "disabled", totalMarks: 2 },
+    { mode: "disabled", summary: { kind: "exact", totalMarks: 2 } },
   );
 
+  // Unknown maskCount (null) must never be coerced to 0 in disabled state.
   assert.deepEqual(
     resolvePageCardPresentation({
       disabled: true,
@@ -51,7 +52,18 @@ test("derives page card mode and total marks across disabled, empty, and stats s
       tagCount: 0,
       maskCount: null,
     }),
-    { mode: "disabled", totalMarks: 0 },
+    { mode: "disabled", summary: { kind: "masks-unavailable", highlightCount: 0 } },
+  );
+
+  assert.deepEqual(
+    resolvePageCardPresentation({
+      disabled: true,
+      highlightCount: 3,
+      noteCount: 1,
+      tagCount: 2,
+      maskCount: null,
+    }),
+    { mode: "disabled", summary: { kind: "masks-unavailable", highlightCount: 3 } },
   );
 
   assert.deepEqual(
@@ -74,7 +86,7 @@ test("derives page card mode and total marks across disabled, empty, and stats s
       tagCount: 0,
       maskCount: null,
     }),
-    { mode: "stats", totalMarks: 0 },
+    { mode: "stats", totalMarks: null },
   );
 
   assert.deepEqual(
@@ -88,7 +100,8 @@ test("derives page card mode and total marks across disabled, empty, and stats s
     { mode: "stats", totalMarks: 2 },
   );
 
-  assert.equal(getPageTotalMarks({ highlightCount: 5, maskCount: null }), 5);
+  assert.equal(getPageTotalMarks({ highlightCount: 5, maskCount: null }), null);
+  assert.equal(getPageTotalMarks({ highlightCount: 5, maskCount: 2 }), 7);
   assert.equal(
     isPageEmpty({ highlightCount: 0, noteCount: 0, tagCount: 0, maskCount: 0 }),
     true,
@@ -126,26 +139,34 @@ test("integrates site switch into top card, removes bottom duplicate card, and o
   assert.match(styles, /\.lc-popup__site-toggle:focus-visible\s*\{[^}]*outline:/s);
 
   // Unavailable/system pages return before rendering the site switch.
-  const cardFn = popup.slice(popup.indexOf("function CurrentPageCard("), popup.indexOf("function PageBody("));
+  const cardFn = popup.slice(popup.indexOf("function CurrentPageCard("), popup.indexOf("function formatDisabledHint("));
   const unavailableReturn = cardFn.indexOf('if (state.status === "unavailable")');
   const toggleMarkup = cardFn.indexOf("lc-popup__site-toggle");
   assert.ok(unavailableReturn > 0 && toggleMarkup > unavailableReturn);
 
-  // Disabled banner clearly informs state and contains no duplicate "立即开启" button.
-  const pageBodyFn = popup.slice(popup.indexOf("function PageBody("), popup.indexOf("async function loadCurrentPageStatus("));
+  // Disabled banner clearly informs state (including unknown maskCount) and contains no duplicate "立即开启" button.
+  const pageBodyFn = popup.slice(popup.indexOf("function formatDisabledHint("), popup.indexOf("async function loadCurrentPageStatus("));
   const disabledBlock = pageBodyFn.slice(
-    pageBodyFn.indexOf('if (mode === "disabled")'),
-    pageBodyFn.indexOf('if (mode === "empty")'),
+    pageBodyFn.indexOf('if (presentation.mode === "disabled")'),
+    pageBodyFn.indexOf('if (presentation.mode === "empty")'),
   );
   assert.match(disabledBlock, /lc-popup__disabled-banner/);
   assert.match(disabledBlock, /copy\.siteDisabledBannerTitle/);
-  assert.match(disabledBlock, /totalMarks > 0[\s\S]*copy\.siteDisabledWithMarksHint\(totalMarks\)[\s\S]*copy\.siteDisabledEmptyHint/);
+  assert.match(disabledBlock, /formatDisabledHint\(presentation\.summary, copy\)/);
+  assert.match(pageBodyFn, /copy\.siteDisabledWithMarksHint\(summary\.totalMarks\)/);
+  assert.match(pageBodyFn, /copy\.siteDisabledHighlightsOnlyHint\(summary\.highlightCount\)/);
+  assert.match(pageBodyFn, /copy\.siteDisabledMasksUnavailableHint/);
+  assert.match(pageBodyFn, /copy\.siteDisabledEmptyHint/);
   assert.doesNotMatch(disabledBlock, /<button|立即开启|Enable now/i);
 
   // Enabled empty state is visually distinct from disabled banner.
-  assert.match(pageBodyFn, /if \(mode === "empty"\)[\s\S]*lc-popup__empty[\s\S]*copy\.emptyPage[\s\S]*copy\.emptyHint/);
+  assert.match(pageBodyFn, /if \(presentation\.mode === "empty"\)[\s\S]*lc-popup__empty[\s\S]*copy\.emptyPage[\s\S]*copy\.emptyHint/);
   assert.match(styles, /\.lc-popup__empty\s*\{\s*background:\s*var\(--lc-surface-soft\);\s*\}/);
   assert.match(styles, /\.lc-popup__disabled-banner\s*\{[^}]*background:\s*var\(--lc-amber-surface\);/s);
+
+  // Active tab lookup rejections fall back safely instead of leaving the popup stuck in loading.
+  const loadFn = popup.slice(popup.indexOf("async function loadCurrentPageStatus("), popup.indexOf("async function setCurrentSiteDisabled("));
+  assert.match(loadFn, /try\s*\{[\s\S]*chrome\.tabs\.query[\s\S]*\}\s*catch\s*\{[\s\S]*status:\s*"unavailable"/);
 });
 
 test("uses soft theme-matched library card and restrained recall switch with WCAG AA contrast across both themes", async () => {
@@ -177,12 +198,16 @@ test("uses soft theme-matched library card and restrained recall switch with WCA
 
     const checks: Array<[string, string, string]> = [
       ["library title on bg", token("--lc-library-title"), token("--lc-library-bg")],
+      ["library title on hover", token("--lc-library-title"), token("--lc-library-bg-hover")],
       ["library sub on bg", token("--lc-library-sub"), token("--lc-library-bg")],
       ["library sub on hover", token("--lc-library-sub"), token("--lc-library-bg-hover")],
       ["library action on bg", token("--lc-library-action"), token("--lc-library-bg")],
+      ["library action on hover", token("--lc-library-action"), token("--lc-library-bg-hover")],
       ["amber title on amber surface", token("--lc-amber"), token("--lc-amber-surface")],
+      ["amber title on amber hover", token("--lc-amber"), token("--lc-amber-surface-hover")],
       ["sub text on amber surface", token("--lc-text-sub"), token("--lc-amber-surface")],
       ["site-on label on site-on bg", token("--lc-site-on"), token("--lc-site-on-bg")],
+      ["site-on label on site-on hover", token("--lc-site-on"), token("--lc-site-on-bg-hover")],
       ["recall icon on recall bg", token("--lc-recall-icon"), token("--lc-recall-bg")],
     ];
 
@@ -215,9 +240,13 @@ test("provides complete bilingual copy without leftover bottom-switch phrasing",
     assert.ok(copy.siteDisabledBannerTitle.length > 0);
     assert.ok(copy.siteDisabledEmptyHint.length > 0);
     assert.ok(copy.siteDisabledWithMarksHint(2).includes("2"));
+    assert.ok(copy.siteDisabledMasksUnavailableHint.length > 0);
+    assert.ok(copy.siteDisabledHighlightsOnlyHint(3).includes("3"));
     assert.ok(copy.librarySubtitle.length > 0);
     assert.doesNotMatch(copy.siteDisabledEmptyHint, /下方|below/i);
     assert.doesNotMatch(copy.siteDisabledWithMarksHint(2), /下方|below/i);
+    assert.doesNotMatch(copy.siteDisabledMasksUnavailableHint, /下方|below/i);
+    assert.doesNotMatch(copy.siteDisabledHighlightsOnlyHint(3), /下方|below/i);
   }
 });
 

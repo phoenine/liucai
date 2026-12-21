@@ -42,6 +42,26 @@ test("provides matching settings and popup copy for both locales", () => {
     getPopupCopy("en").siteDisabledWithMarksHint(4),
     "4 marks saved on this page. Turn on the switch above to show them.",
   );
+  assert.equal(
+    getPopupCopy("zh-CN").siteDisabledMasksUnavailableHint,
+    "划词工具栏已隐藏（暗记数量暂不可用），开启右上角开关即可恢复",
+  );
+  assert.equal(
+    getPopupCopy("zh-CN").siteDisabledHighlightsOnlyHint(3),
+    "本页已有 3 条高亮（暗记数量暂不可用），开启右上角开关后恢复显示",
+  );
+  assert.equal(
+    getPopupCopy("en").siteDisabledMasksUnavailableHint,
+    "Selection toolbar is hidden (mask count unavailable). Turn on the switch above to resume.",
+  );
+  assert.equal(
+    getPopupCopy("en").siteDisabledHighlightsOnlyHint(1),
+    "1 highlight saved on this page (mask count unavailable). Turn on the switch above to show it.",
+  );
+  assert.equal(
+    getPopupCopy("en").siteDisabledHighlightsOnlyHint(3),
+    "3 highlights saved on this page (mask count unavailable). Turn on the switch above to show them.",
+  );
   assert.equal(getPopupCopy("zh-CN").librarySubtitle, "在知识库浏览、检索与导出");
   assert.equal(getPopupCopy("en").librarySubtitle, "Browse, search, and export");
   assert.equal(getHighlightsCopy("zh-CN").guestScope, "游客本地数据");

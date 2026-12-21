@@ -49,7 +49,10 @@ import {
   toggleSyncPanel,
   type SyncPanelState,
 } from "./popupSyncState";
-import { resolvePageCardPresentation } from "./popupPageState";
+import {
+  resolvePageCardPresentation,
+  type DisabledSummary,
+} from "./popupPageState";
 import "./popup.css";
 
 const HELP_URL = "https://github.com/phoenine/liucai/issues/new";
@@ -640,10 +643,23 @@ function CurrentPageCard({
   );
 }
 
-function PageBody({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
-  const { mode, totalMarks } = resolvePageCardPresentation(page);
+function formatDisabledHint(summary: DisabledSummary, copy: PopupCopy): string {
+  switch (summary.kind) {
+    case "exact":
+      return copy.siteDisabledWithMarksHint(summary.totalMarks);
+    case "masks-unavailable":
+      return summary.highlightCount > 0
+        ? copy.siteDisabledHighlightsOnlyHint(summary.highlightCount)
+        : copy.siteDisabledMasksUnavailableHint;
+    case "empty":
+      return copy.siteDisabledEmptyHint;
+  }
+}
 
-  if (mode === "disabled") {
+function PageBody({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
+  const presentation = resolvePageCardPresentation(page);
+
+  if (presentation.mode === "disabled") {
     return (
       <div className="lc-popup__disabled-banner" role="status">
         <span className="lc-popup__tile lc-popup__tile--disabled">
@@ -651,17 +667,13 @@ function PageBody({ copy, page }: { copy: PopupCopy; page: PageStatus }) {
         </span>
         <div className="lc-popup__banner-copy">
           <span className="lc-popup__banner-title">{copy.siteDisabledBannerTitle}</span>
-          <p>
-            {totalMarks > 0
-              ? copy.siteDisabledWithMarksHint(totalMarks)
-              : copy.siteDisabledEmptyHint}
-          </p>
+          <p>{formatDisabledHint(presentation.summary, copy)}</p>
         </div>
       </div>
     );
   }
 
-  if (mode === "empty") {
+  if (presentation.mode === "empty") {
     return (
       <div className="lc-popup__empty">
         <span className="lc-popup__tile">
@@ -706,7 +718,12 @@ async function loadCurrentPageStatus(copy: PopupCopy): Promise<LoadState> {
   if (typeof chrome === "undefined" || !chrome.tabs?.query) {
     return { status: "unavailable", message: copy.scriptUnavailable };
   }
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let tab: chrome.tabs.Tab | undefined;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    return { status: "unavailable", message: copy.tabNotFound };
+  }
   if (!tab?.id) {
     return { status: "unavailable", message: copy.tabNotFound };
   }

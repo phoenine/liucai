@@ -95,6 +95,8 @@ export interface PopupCopy {
   siteDisabledBannerTitle: string;
   siteDisabledEmptyHint: string;
   siteDisabledWithMarksHint: (count: number) => string;
+  siteDisabledMasksUnavailableHint: string;
+  siteDisabledHighlightsOnlyHint: (count: number) => string;
   recallMode: string;
   recallModeDescription: string;
   recallModeUpdateFailed: string;
@@ -438,6 +440,8 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     siteDisabledBannerTitle: "当前网站已停用划线",
     siteDisabledEmptyHint: "划词工具栏已隐藏，开启右上角开关即可恢复",
     siteDisabledWithMarksHint: (count) => `本页已有 ${count} 条标记，开启右上角开关后恢复显示`,
+    siteDisabledMasksUnavailableHint: "划词工具栏已隐藏（暗记数量暂不可用），开启右上角开关即可恢复",
+    siteDisabledHighlightsOnlyHint: (count) => `本页已有 ${count} 条高亮（暗记数量暂不可用），开启右上角开关后恢复显示`,
     recallMode: "回忆模式",
     recallModeDescription: "所有网站 · 遮住暗记内容",
     recallModeUpdateFailed: "回忆模式更新失败。",
@@ -513,6 +517,8 @@ const POPUP_COPY: Record<ResolvedLocale, PopupCopy> = {
     siteDisabledBannerTitle: "Highlighting paused on this site",
     siteDisabledEmptyHint: "Selection toolbar is hidden. Turn on the switch above to resume.",
     siteDisabledWithMarksHint: (count) => `${count} ${count === 1 ? "mark" : "marks"} saved on this page. Turn on the switch above to show ${count === 1 ? "it" : "them"}.`,
+    siteDisabledMasksUnavailableHint: "Selection toolbar is hidden (mask count unavailable). Turn on the switch above to resume.",
+    siteDisabledHighlightsOnlyHint: (count) => `${count} ${count === 1 ? "highlight" : "highlights"} saved on this page (mask count unavailable). Turn on the switch above to show ${count === 1 ? "it" : "them"}.`,
     recallMode: "Recall mode",
     recallModeDescription: "All sites · Hide masked text",
     recallModeUpdateFailed: "Could not update recall mode.",
