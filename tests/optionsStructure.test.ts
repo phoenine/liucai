@@ -29,7 +29,7 @@ test("uses the extension image icon in popup and settings branding", async () =>
   assert.doesNotMatch(options, /className="lc-options__logo">六/);
 });
 
-test("summarizes the current page, keeps site toggle at bottom, and anchors header/footer edge-to-edge", async () => {
+test("summarizes the current page with integrated site toggle, soft library card, and edge-to-edge header/footer", async () => {
   const [popup, styles, localization] = await Promise.all([
     readFile(new URL("../src/popup.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/popup.css", import.meta.url), "utf8"),
@@ -44,8 +44,8 @@ test("summarizes the current page, keeps site toggle at bottom, and anchors head
   assert.match(popup, /copy\.about/);
   assert.match(popup, /const ABOUT_URL = "https:\/\/github\.com\/phoenine\/liucai";/);
   assert.match(popup, /openExternal\(ABOUT_URL\)/);
-  assert.doesNotMatch(popup, /lc-popup__count|localStorageAction/);
-  assert.match(popup, /state\.page\.hostname/);
+  assert.doesNotMatch(popup, /lc-popup__count|localStorageAction|lc-popup__site-button/);
+  assert.match(popup, /page\.hostname/);
   assert.match(popup, /data-theme=\{popupTheme\}/);
   assert.match(popup, /<h1>六彩 Liucai<\/h1>\s*<span className="lc-popup__version">v\{version\}<\/span>/);
   assert.match(styles, /:root\s*\{[^}]*--lc-canvas:\s*#efeae0;/s);
@@ -60,11 +60,10 @@ test("summarizes the current page, keeps site toggle at bottom, and anchors head
   assert.match(styles, /\.lc-popup__footer button\s*\{[^}]*flex:\s*1;/s);
   assert.match(localization, /statMasks: "暗记"/);
   assert.doesNotMatch(localization, /数据保存到 Chrome IndexedDB/);
-  assert.match(styles, /\.lc-popup__library-button\s*\{[^}]*background:\s*var\(--lc-ink\);/s);
-  assert.match(styles, /\.lc-popup__site-button\s*\{[^}]*width:\s*100%;/s);
-  assert.match(styles, /\.lc-popup__site-button\[data-disabled="true"\]\s*\{[^}]*background:\s*var\(--lc-amber-surface\);/s);
-  assert.match(popup, /lc-popup__sync"[\s\S]*lc-popup__site-button"[\s\S]*lc-popup__footer"/);
-  assert.match(popup, /role="switch"[\s\S]*siteDisabledTitle[\s\S]*siteEnabledTitle/);
+  assert.match(styles, /\.lc-popup__library-button\s*\{[^}]*background:\s*var\(--lc-library-bg\);/s);
+  assert.doesNotMatch(styles, /\.lc-popup__library-button\s*\{[^}]*background:\s*var\(--lc-ink\);/s);
+  assert.doesNotMatch(styles, /\.lc-popup__site-button/);
+  assert.match(popup, /lc-popup__page-top[\s\S]*lc-popup__site-toggle[\s\S]*role="switch"/);
   assert.match(popup, /HighlighterIcon[\s\S]*ChatCircleDotsIcon[\s\S]*TagIcon[\s\S]*EyeClosedIcon[\s\S]*weight="regular"/);
   assert.match(styles, /\.lc-popup__stat-icon--highlight\s*\{\s*color:\s*var\(--lc-gold\);\s*\}/);
   assert.match(styles, /\.lc-popup__stat-icon--note\s*\{\s*color:\s*var\(--lc-blue\);\s*\}/);
@@ -74,14 +73,12 @@ test("summarizes the current page, keeps site toggle at bottom, and anchors head
   assert.match(styles, /\.lc-popup__stat-value\s*\{[^}]*display:\s*block;[^}]*font-size:\s*20px;[^}]*font-weight:\s*700;/s);
   assert.match(styles, /\.lc-popup__stat-label\s*\{[^}]*font-size:\s*11\.5px;[^}]*margin-top:\s*4px;/s);
   assert.match(styles, /\.lc-popup__stats li\[data-active="true"\] \.lc-popup__stat-label\s*\{[^}]*color:\s*var\(--lc-text\);[^}]*font-weight:\s*550;/s);
-  assert.match(styles, /\.lc-popup__stats\[data-disabled="true"\] li\[data-active="true"\] \.lc-popup__stat-value\s*\{[^}]*color:\s*var\(--lc-text-sub\);/s);
-  assert.match(styles, /\.lc-popup__stats\[data-disabled="true"\] li\[data-active="true"\] \.lc-popup__stat-label\s*\{[^}]*color:\s*var\(--lc-text-sub\);/s);
-  assert.match(styles, /\.lc-popup__stats\[data-disabled="true"\] svg\s*\{[^}]*opacity:\s*0\.55;/s);
+  assert.match(styles, /\.lc-popup__status\[data-disabled="true"\]\s*\{[^}]*border-color:\s*var\(--lc-amber-line\);/s);
+  assert.match(styles, /\.lc-popup__status\[data-disabled="true"\] \.lc-popup__title\s*\{[^}]*color:\s*var\(--lc-text-sub\);/s);
   assert.match(styles, /\.lc-popup__title\s*\{[^}]*font-weight:\s*600;[^}]*-webkit-line-clamp:\s*2;/s);
-  assert.match(localization, /siteDisabled: "划线已禁用"/);
-  assert.match(localization, /siteEnabledTitle: "在本站启用划线"/);
-  assert.match(localization, /siteDisabledTitle: "本站划线已禁用"/);
-  assert.match(styles, /\.lc-popup__disabled-note\s*\{[^}]*color:\s*var\(--lc-amber\);/s);
+  assert.match(localization, /siteStatusOn: "已开启"/);
+  assert.match(localization, /siteStatusOff: "已停用"/);
+  assert.match(localization, /siteDisabledBannerTitle: "当前网站已停用划线"/);
 });
 
 test("quick actions belong to the in-popup help view, not the sign-in form", async () => {
@@ -118,25 +115,21 @@ test("expands cloud sync by default when signed out and keeps signed-in summary 
   assert.match(popup.slice(panel), /copy\.signOut[\s\S]*copy\.signIn[\s\S]*rawSyncError/);
 });
 
-test("compacts vertical rhythm while the signed-out cloud sync form is expanded so 600px popups keep the footer visible", async () => {
+test("compacts only the controls drawer when signed-out cloud sync is expanded so 600px popups keep the footer visible without shifting the top card", async () => {
   const styles = await readFile(new URL("../src/popup.css", import.meta.url), "utf8");
 
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__header\s*\{[^}]*padding:\s*8px 14px;/s);
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__body\s*\{[^}]*gap:\s*7px;[^}]*padding:\s*9px 12px;/s);
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__page-top\s*\{[^}]*padding:\s*9px 13px 8px;/s);
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__stats\s*\{[^}]*padding:\s*8px 6px;/s);
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__library-button\s*\{[^}]*height:\s*36px;/s);
   assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__control-row\s*\{[^}]*padding:\s*8px 13px;/s);
   assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] #sync-details\s*\{[^}]*padding:\s*8px 13px;/s);
   assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] #sync-details input\s*\{[^}]*height:\s*30px;[^}]*margin-bottom:\s*6px;/s);
   assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__button-row button\s*\{[^}]*height:\s*30px;/s);
-  assert.match(styles, /\.lc-popup\[data-sync-expanded="auth"\] \.lc-popup__site-button\s*\{[^}]*padding:\s*7px 13px;/s);
 
-  // Scoped compact rules must not override theme tokens for paper/daylight.
+  // Scoped compact rules must not shift header/body/page-top coordinates or override theme tokens.
   const compactSection = styles.slice(styles.indexOf('.lc-popup[data-sync-expanded="auth"]'));
   const helpSectionStart = compactSection.indexOf("/* Help View */");
   assert.ok(helpSectionStart > 0);
-  assert.doesNotMatch(compactSection.slice(0, helpSectionStart), /--lc-|background:|color:/);
+  const compactRules = compactSection.slice(0, helpSectionStart);
+  assert.doesNotMatch(compactRules, /--lc-|background:|color:/);
+  assert.doesNotMatch(compactRules, /\.lc-popup__(header|body|page-top|stats|library-button|site-button)/);
 });
 
 test("offers paper and daylight popup theme choices in options", async () => {
